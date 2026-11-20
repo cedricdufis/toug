@@ -469,8 +469,8 @@ text_sensor:
   - platform: modbus_controller
     modbus_controller_id: modbus_user_steady
     id: registre_0x0010_user
-    name: "Registre 0x0010 interne"
-    # internal: true
+    # name: "Registre 0x0010 interne"
+    internal: true
     register_type: holding
     address: 0x0010
     response_size: 4
