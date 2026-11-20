@@ -17,13 +17,13 @@ state_class: measurement
 unit_of_measurement: "%"
 update_interval: never
 lambda: |-
-  if (id(sensor_wifi_signal).state) {
-    if (id(sensor_wifi_signal).state <= -100 ) {
+  if (id(sensor_wifi_signal).get_state()) {
+    if (id(sensor_wifi_signal).get_state() <= -100 ) {
       return 0;
-    } else if (id(sensor_wifi_signal).state >= -50) {
+    } else if (id(sensor_wifi_signal).get_state() >= -50) {
       return 100;
     } else {
-      return 2 * (id(sensor_wifi_signal).state + 100);
+      return 2 * (id(sensor_wifi_signal).get_state() + 100);
     }
   } else {
     return NAN;

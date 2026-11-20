@@ -4,6 +4,14 @@ esphome:
       - select.set:
           id: mode_test
           option: "Aucun"
+      # Récupération des valeurs initiales du controlleur sans polling 30 secondes après la mise en route.
+      - delay: 30s
+      - lambda: |-
+          id(modbus_telecommande_steady).update();
+          id(publish_datetime_into_modbus).execute("time_homeassistant", "registre_0x0010_user");
+          // On considère que une fois récupérés ces registres ne peuvent plus être modifiés.
+          id(copy_register_state_into_datetime).execute("registre_31008_telecommande", "vacances_debut");
+          id(copy_register_state_into_datetime).execute("registre_31010_telecommande", "vacances_fin");
 
 uart:
   - id: U2
@@ -17,24 +25,26 @@ modbus:
   - id: modbus2
     uart_id: U2
 
-# Configuration du contrôleur Modbus qui fait un pooling toutes les 10 secondes
+# Configuration des contrôleurs Modbus avec différents intervalles de polling.
 modbus_controller:
   - address: 0x0001
-    id: modbus_telecommande
-    update_interval: 10s
+    id: modbus_telecommande_steady
+    update_interval: never
     modbus_id: modbus2
-    # Récupération initiale des dates de début et de fin des vacances dès la connection faite
-    on_online:
-      - then:
-          - lambda: |-
-              id(update_datetime_from_modbus).execute("registre_31008_telecommande", "vacances_debut");
-              id(update_datetime_from_modbus).execute("registre_31010_telecommande", "vacances_fin");
   - address: 0x0001
-    id: modbus_telecommande_lent
-    update_interval: 1h
+    id: modbus_telecommande_fast
+    update_interval: ${fast}
+    modbus_id: modbus2
+  - address: 0x0001
+    id: modbus_telecommande_slow
+    update_interval: ${slow}
+    modbus_id: modbus2
+  - address: 0x0001
+    id: modbus_telecommande_veryslow
+    update_interval: ${veryslow}
     modbus_id: modbus2
 
-# Configuration du client Modbus asynchrone pour envoyer des commandes Modbus sans utiliser le contrôleur principal
+# Configuration du client Modbus asynchrone pour envoyer des commandes Modbus sans utiliser le contrôleur principal.
 modbus_client:
   - address: 0x0001
     id: modbus_telecommande_async
@@ -76,153 +86,114 @@ api:
           id(modbus_telecommande_async).write_multiple_registers(start_address, regs);
           ESP_LOGI("change_prog", "Programme %s mis à jour (%d registres à partir de %u)", prog.c_str(), regs.size(), start_address);
 
-interval:
-  # Intervalle pour la mise à jour périodique de la date/heure du Modbus depuis Home Assistant
-  - interval: 1h
-    then:
-      - lambda: |-
-          id(update_modbus_from_datetime).execute("registre_16_telecommande", "homeassistant_time");
-  # Intervalle pour la mise à jour périodique des registres Modbus de la télécommande en asynchrone
-  - interval: 30s
-    then:
-      - lambda: |-
-          // S'assure que la date/heure n'est pas nulle et que les vacances/hors-gel sont activées avant de mettre à jour le Modbus toutes les 30 secondes, sinon remet les registres à zéro
-          ESPTime t_debut = id(vacances_debut).state_as_esptime();
-          if ((id(vacances).state == true || id(hors_gel).state == true ) && t_debut.year != 0 && t_debut.month != 0 && t_debut.day_of_month != 0 && t_debut.hour != 0 && t_debut.minute != 0 && t_debut.second != 0) {
-            id(update_modbus_from_datetime).execute("registre_31008_telecommande", "vacances_debut");
-          }
-          else {
-            std::vector<uint16_t> regs_debut;
-            regs_debut.reserve(2);
-            regs_debut.push_back((uint16_t) 0);
-            regs_debut.push_back((uint16_t) 0);
-            id(modbus_telecommande_async).write_multiple_registers(31008, regs_debut);
-          }
-          ESPTime t_fin = id(vacances_fin).state_as_esptime();
-          if ((id(vacances).state == true) && t_fin.year != 0 && t_fin.month != 0 && t_fin.day_of_month != 0 && t_fin.hour != 0 && t_fin.minute != 0 && t_fin.second != 0) {
-            id(update_modbus_from_datetime).execute("registre_31010_telecommande", "vacances_fin");
-          }
-          else {
-            std::vector<uint16_t> regs_fin;
-            regs_fin.reserve(2);
-            regs_fin.push_back((uint16_t) 0);
-            regs_fin.push_back((uint16_t) 0);
-            id(modbus_telecommande_async).write_multiple_registers(31010, regs_fin);
-          }
-  # Intervalle pour la mise à jour périodique de la date/heure depuis le Modbus
-  #- interval: 10s
-  #  then:
-  #    - lambda: |-
-  #        id(update_datetime_from_modbus).execute("registre_16_telecommande", "reglage_date_heure");
-
 script:
-  - id: update_mode_air
-    mode: parallel
-    then:
-      - lambda: |-
-          // Récupération du mode air depuis le registre 9 de la télécommande puis mise à jour de l'état du mode air
-          uint16_t  value = (uint16_t )id(registre_9_telecommande).state;
-          value = value & 0x00FF; 
-          std::string mode_str;
-          switch (value) {
-            case 0:  mode_str = "Off"; break;
-            case 1:  mode_str = "Confort Chauffage"; break;
-            case 2:  mode_str = "Eco Chauffage"; break;
-            case 3:  mode_str = "Prog A Chauffage"; break;
-            case 4:  mode_str = "Prog B Chauffage"; break;
-            case 5:  mode_str = "Confort Clim"; break;
-            case 6:  mode_str = "Boost Clim"; break;
-            case 7:  mode_str = "Prog C Clim"; break;
-            case 8:  mode_str = "Prog D Clim"; break;
-            case 9:  mode_str = "Ventilation"; break;
-            default: mode_str = "Unknown"; break;
-          }
-          id(mode_air).publish_state(mode_str);
-          ESP_LOGD("Mode air", "Publish state %s", mode_str.c_str());
-      - delay: 500ms
-      - lambda: |-
-          // Récupération du mode air depuis le registre 9 de la télécommande
-          uint16_t  value = (uint16_t )id(registre_9_telecommande).state;
-          value = value & 0x00FF;
-          // Mise à jour des thermostats en fonction du mode air
-          auto thermostats = std::vector{id(thermostat_global), id(thermostat_k1a), id(thermostat_k1b), id(thermostat_k2), id(thermostat_k3), id(thermostat_k4), id(thermostat_k5), id(thermostat_k6), id(thermostat_k7), id(thermostat_k8), id(thermostat_k9)};
-          thermostats.resize(${nombre_thermostats} + 2);
-          for (int i = 0; i < thermostats.size(); i++) {
-            thermostats[i]->make_call();
-          }
-          if (value == 0 && id(mode_test).current_option() == std::string("Aucun")) {
-            for (int i = 0; i < thermostats.size(); i++) {
-              thermostats[i]->action = climate::CLIMATE_ACTION_OFF;
-              thermostats[i]->set_mode(climate::CLIMATE_MODE_OFF);
-            }
-            thermostats[0]->set_preset(climate::CLIMATE_PRESET_NONE);
-          }
-          else if (value == 1) {
-            for (int i = 0; i < thermostats.size(); i++) {
-              thermostats[i]->action = climate::CLIMATE_ACTION_HEATING;
-              thermostats[i]->set_mode(climate::CLIMATE_MODE_HEAT);
-            }
-            thermostats[0]->set_preset(climate::CLIMATE_PRESET_COMFORT);
-          }
-          else if (value == 2) {
-            for (int i = 0; i < thermostats.size(); i++) {
-              thermostats[i]->action = climate::CLIMATE_ACTION_HEATING;
-              thermostats[i]->set_mode(climate::CLIMATE_MODE_HEAT);
-            }
-            thermostats[0]->set_preset(climate::CLIMATE_PRESET_ECO);
-          }
-          else if (value == 3) {
-            for (int i = 0; i < thermostats.size(); i++) {
-              thermostats[i]->action = climate::CLIMATE_ACTION_HEATING;
-              thermostats[i]->set_mode(climate::CLIMATE_MODE_HEAT);
-            }
-            thermostats[0]->set_preset(climate::CLIMATE_PRESET_AWAY);
-          }
-          else if (value == 4) {
-            for (int i = 0; i < thermostats.size(); i++) {
-              thermostats[i]->action = climate::CLIMATE_ACTION_HEATING;
-              thermostats[i]->set_mode(climate::CLIMATE_MODE_HEAT);
-            }
-            thermostats[0]->set_preset(climate::CLIMATE_PRESET_HOME);
-          }
-          else if (value == 5) {
-            for (int i = 0; i < thermostats.size(); i++) {
-              thermostats[i]->action = climate::CLIMATE_ACTION_COOLING;
-              thermostats[i]->set_mode(climate::CLIMATE_MODE_COOL);
-            }
-            thermostats[0]->set_preset(climate::CLIMATE_PRESET_COMFORT);
-          }
-          else if (value == 6) {
-            for (int i = 0; i < thermostats.size(); i++) {
-              thermostats[i]->action = climate::CLIMATE_ACTION_COOLING;
-              thermostats[i]->set_mode(climate::CLIMATE_MODE_COOL);
-            }
-            thermostats[0]->set_preset(climate::CLIMATE_PRESET_BOOST);
-          }
-          else if (value == 7) {
-            for (int i = 0; i < thermostats.size(); i++) {
-              thermostats[i]->action = climate::CLIMATE_ACTION_COOLING;
-              thermostats[i]->set_mode(climate::CLIMATE_MODE_COOL);
-            }
-            thermostats[0]->set_preset(climate::CLIMATE_PRESET_AWAY);
-          }
-          else if (value == 8) {
-            for (int i = 0; i < thermostats.size(); i++) {
-              thermostats[i]->action = climate::CLIMATE_ACTION_COOLING;
-              thermostats[i]->set_mode(climate::CLIMATE_MODE_COOL);
-            }
-            thermostats[0]->set_preset(climate::CLIMATE_PRESET_HOME);
-          }
-          else if (value == 9) {
-            for (int i = 0; i < thermostats.size(); i++) {
-              thermostats[i]->action = climate::CLIMATE_ACTION_OFF;
-              thermostats[i]->set_mode(climate::CLIMATE_MODE_OFF);
-            }
-            thermostats[0]->set_preset(climate::CLIMATE_PRESET_NONE);
-          }
-          for (int i = 0; i < thermostats.size(); i++) {
-            thermostats[i]->publish_state();
-          }
+#  - id: update_mode_air
+#    mode: parallel
+#    then:
+#      - lambda: |-
+#          // Récupération du mode air depuis le registre 9 de la télécommande puis mise à jour de l'état du mode air
+#          uint16_t  value = (uint16_t )id(registre_9_telecommande).get_state();
+#          value = value & 0x00FF; 
+#          std::string mode_str;
+#          switch (value) {
+#            case 0:  mode_str = "Off"; break;
+#            case 1:  mode_str = "Confort Chauffage"; break;
+#            case 2:  mode_str = "Eco Chauffage"; break;
+#            case 3:  mode_str = "Prog A Chauffage"; break;
+#            case 4:  mode_str = "Prog B Chauffage"; break;
+#            case 5:  mode_str = "Confort Clim"; break;
+#            case 6:  mode_str = "Boost Clim"; break;
+#            case 7:  mode_str = "Prog C Clim"; break;
+#            case 8:  mode_str = "Prog D Clim"; break;
+#            case 9:  mode_str = "Ventilation"; break;
+#            default: mode_str = "Unknown"; break;
+#          }
+#          id(mode_air).publish_state(mode_str);
+#          ESP_LOGD("Mode air", "Publish state %s", mode_str.c_str());
+#      - delay: 500ms
+#      - lambda: |-
+#          // Récupération du mode air depuis le registre 9 de la télécommande
+#          uint16_t  value = (uint16_t )id(registre_9_telecommande).get_state();
+#          value = value & 0x00FF;
+#          // Mise à jour des thermostats en fonction du mode air
+#          auto thermostats = std::vector{id(thermostat_global), id(thermostat_k1a), id(thermostat_k1b), id(thermostat_k2), id(thermostat_k3), id(thermostat_k4), id(thermostat_k5), id(thermostat_k6), id(thermostat_k7), id(thermostat_k8), id(thermostat_k9)};
+#          thermostats.resize(${nombre_thermostats} + 2);
+#          for (int i = 0; i < thermostats.size(); i++) {
+#            thermostats[i]->make_call();
+#          }
+#          if (value == 0 && id(mode_test).current_option() == std::string("Aucun")) {
+#            for (int i = 0; i < thermostats.size(); i++) {
+#              thermostats[i]->action = climate::CLIMATE_ACTION_OFF;
+#              thermostats[i]->set_mode(climate::CLIMATE_MODE_OFF);
+#            }
+#            thermostats[0]->set_preset(climate::CLIMATE_PRESET_NONE);
+#          }
+#          else if (value == 1) {
+#            for (int i = 0; i < thermostats.size(); i++) {
+#              thermostats[i]->action = climate::CLIMATE_ACTION_HEATING;
+#              thermostats[i]->set_mode(climate::CLIMATE_MODE_HEAT);
+#            }
+#            thermostats[0]->set_preset(climate::CLIMATE_PRESET_COMFORT);
+#          }
+#          else if (value == 2) {
+#            for (int i = 0; i < thermostats.size(); i++) {
+#              thermostats[i]->action = climate::CLIMATE_ACTION_HEATING;
+#              thermostats[i]->set_mode(climate::CLIMATE_MODE_HEAT);
+#            }
+#            thermostats[0]->set_preset(climate::CLIMATE_PRESET_ECO);
+#          }
+#          else if (value == 3) {
+#            for (int i = 0; i < thermostats.size(); i++) {
+#              thermostats[i]->action = climate::CLIMATE_ACTION_HEATING;
+#              thermostats[i]->set_mode(climate::CLIMATE_MODE_HEAT);
+#            }
+#            thermostats[0]->set_preset(climate::CLIMATE_PRESET_AWAY);
+#          }
+#          else if (value == 4) {
+#            for (int i = 0; i < thermostats.size(); i++) {
+#              thermostats[i]->action = climate::CLIMATE_ACTION_HEATING;
+#              thermostats[i]->set_mode(climate::CLIMATE_MODE_HEAT);
+#            }
+#            thermostats[0]->set_preset(climate::CLIMATE_PRESET_HOME);
+#          }
+#          else if (value == 5) {
+#            for (int i = 0; i < thermostats.size(); i++) {
+#              thermostats[i]->action = climate::CLIMATE_ACTION_COOLING;
+#              thermostats[i]->set_mode(climate::CLIMATE_MODE_COOL);
+#            }
+#            thermostats[0]->set_preset(climate::CLIMATE_PRESET_COMFORT);
+#          }
+#          else if (value == 6) {
+#            for (int i = 0; i < thermostats.size(); i++) {
+#              thermostats[i]->action = climate::CLIMATE_ACTION_COOLING;
+#              thermostats[i]->set_mode(climate::CLIMATE_MODE_COOL);
+#            }
+#            thermostats[0]->set_preset(climate::CLIMATE_PRESET_BOOST);
+#          }
+#          else if (value == 7) {
+#            for (int i = 0; i < thermostats.size(); i++) {
+#              thermostats[i]->action = climate::CLIMATE_ACTION_COOLING;
+#              thermostats[i]->set_mode(climate::CLIMATE_MODE_COOL);
+#            }
+#            thermostats[0]->set_preset(climate::CLIMATE_PRESET_AWAY);
+#          }
+#          else if (value == 8) {
+#            for (int i = 0; i < thermostats.size(); i++) {
+#              thermostats[i]->action = climate::CLIMATE_ACTION_COOLING;
+#              thermostats[i]->set_mode(climate::CLIMATE_MODE_COOL);
+#            }
+#            thermostats[0]->set_preset(climate::CLIMATE_PRESET_HOME);
+#          }
+#          else if (value == 9) {
+#            for (int i = 0; i < thermostats.size(); i++) {
+#              thermostats[i]->action = climate::CLIMATE_ACTION_OFF;
+#              thermostats[i]->set_mode(climate::CLIMATE_MODE_OFF);
+#            }
+#            thermostats[0]->set_preset(climate::CLIMATE_PRESET_NONE);
+#          }
+#          for (int i = 0; i < thermostats.size(); i++) {
+#            thermostats[i]->publish_state();
+#          }
   - id: auto_stop_test
     mode: restart
     then:
@@ -238,30 +209,30 @@ script:
           condition:
             lambda: |- # Bouche ouverte & Mode Air & Test Clim ou Chauffage
               return 
-                (int) id(canal_k1a).state  && 
-                id(etat_circuit_frigo).state == "Coil AIR";
+                (int) id(canal_k1a).get_state()  && 
+                id(etat_circuit_frigo).current_option() == "Air";
           timeout: 300s
       - if:
           condition:
             lambda: |-
               return 
-                (int) id(canal_k1a).state  &&
-                id(etat_circuit_frigo).state == "Coil AIR" &&
+                (int) id(canal_k1a).get_state()  &&
+                id(etat_circuit_frigo).current_option() == "Air" &&
                 (((std::string) id(mode_test).current_option() == "Chauffage") || ((std::string) id(mode_test).current_option() == "Clim"));
           then: 
             - wait_until:
                 condition:
                   lambda: |-
-                    int nb_c = (int) id(nb_canaux).state;
+                    int nb_c = (int) id(nombre_canaux_regles).get_state();
                     int target_value = pow(2, nb_c + 1) - 1;
-                    return (int) id(canaux_actifs).state > 0 &&
-                           (int) id(etat_30).state >= target_value &&
-                           (int) id(etat_35).state >= target_value;
+                    return (int) id(nombre_canaux_actives).get_state() == nb_c &&
+                           (int) id(etat_30).get_state() >= target_value &&
+                           (int) id(etat_35).get_state() >= target_value;
                 timeout: 300s
             - if:
                 condition:
                   lambda: |-
-                    return (int) id(canaux_actifs).state > 0;
+                    return (int) id(nombre_canaux_actives).get_state() == (int) id(nombre_canaux_regles).get_state();
                 then:
                   - lambda: |-
                       auto call = id(consigne_compresseur_test).make_call();
@@ -284,136 +255,6 @@ script:
             - logger.log:
                 format: "TEST : Timeout test sélectionné -> Annulation"
                 level: ERROR
-  - id: update_modbus_from_datetime
-    mode: parallel
-    parameters:
-      ModbusRegister: string
-      datetimeRegister: string
-    then:
-      - lambda: |-
-          // Déclarer et initialiser la variable pour éviter les warning à la compilation
-          ESPTime t;
-          t.year = 1970;
-          t.month = 1;
-          t.day_of_month = 1;
-          t.hour = 0;
-          t.minute = 0;
-          t.second = 0;
-          // On prend la valeur du registre datetime correspondant
-          if(datetimeRegister == "homeassistant_time") {
-            t = id(homeassistant_time).now();
-          }
-          else if(datetimeRegister == "vacances_debut") {
-            t = id(vacances_debut).state_as_esptime();
-          }
-          else if(datetimeRegister == "vacances_fin") {
-            t = id(vacances_fin).state_as_esptime();
-          }
-          // Validation de la variable ESPTime
-          if (t.year < 2016) {
-            ESP_LOGE("update_modbus_from_datetime", "Date %04u-%02u-%02u is before minimum (2016-01-01)", t.year, t.month, t.day_of_month);
-            return;
-          }
-          if (t.year > 2100) {
-            ESP_LOGE("update_modbus_from_datetime", "Year %04u exceeds maximum (2100)", t.year);
-            return;
-          }
-          if (t.month < 1 || t.month > 12) {
-            ESP_LOGE("update_modbus_from_datetime", "Invalid month: %02u", t.month);
-            return;
-          }
-          if (t.day_of_month < 1 || t.day_of_month > 31) {
-            ESP_LOGE("update_modbus_from_datetime", "Invalid day: %02u", t.day_of_month);
-            return;
-          }
-          if (t.hour > 23 || t.minute > 59 || t.second > 59) {
-            ESP_LOGE("update_modbus_from_datetime", "Invalid time: %02u:%02u:%02u", t.hour, t.minute, t.second);
-            return;
-          }
-          // [Offset de l'année 1980 (7b:15-9)][Mois (4b:8-5)][Jour (5b:4-0)]
-          uint16_t year_pac = (uint16_t) (t.year - 1980) & 0x7F;
-          uint16_t date_reg = (year_pac << 9) | (t.month << 5) | t.day_of_month;
-          // [Heures (5b:15-11)][Minutes (6b:10-5)][Secondes/2 (5b:4-0)]
-          // Note: Secondes stockées par pas de 2 secondes (0-29 représentant 0-58s)
-          uint16_t time_reg = (t.hour << 11) | (t.minute << 5) | (t.second >> 1);
-          // Écriture dans le périphérique Modbus en asynchrone
-          std::vector<uint16_t> regs;
-          regs.reserve(2);
-          regs.push_back((uint16_t) date_reg);
-          regs.push_back((uint16_t) time_reg);
-          if(ModbusRegister == "registre_16_telecommande") {
-            id(modbus_telecommande_async).write_multiple_registers(16, regs);
-            ESP_LOGD("update_modbus_from_datetime_registre_16_telecommande", "Encoded %04u-%02u-%02u %02u:%02u:%02u → 0x%04x-%04x", t.year, t.month, t.day_of_month, t.hour, t.minute, t.second, date_reg, time_reg);
-          }
-          else if(ModbusRegister == "registre_31008_telecommande") {
-            id(modbus_telecommande_async).write_multiple_registers(31008, regs);
-            ESP_LOGD("update_modbus_from_datetime_registre_31008_telecommande", "Encoded %04u-%02u-%02u %02u:%02u:%02u → 0x%04x-%04x", t.year, t.month, t.day_of_month, t.hour, t.minute, t.second, date_reg, time_reg);
-          }
-          else if(ModbusRegister == "registre_31010_telecommande") {
-            id(modbus_telecommande_async).write_multiple_registers(31010, regs);
-            ESP_LOGD("update_modbus_from_datetime_registre_31010_telecommande", "Encoded %04u-%02u-%02u %02u:%02u:%02u → 0x%04x-%04x", t.year, t.month, t.day_of_month, t.hour, t.minute, t.second, date_reg, time_reg);
-          }
-  - id: update_datetime_from_modbus
-    mode: parallel
-    parameters:
-      ModbusRegister: string
-      datetimeRegister: string
-    then:
-      - lambda: |-
-          // Lecture de la valeur du registre Modbus correspondant
-          uint32_t FATdatetime = 0;
-          if(ModbusRegister == "registre_31008_telecommande")
-            FATdatetime = (uint32_t) strtol(id(registre_31008_telecommande).state.c_str(), NULL, 16);
-          else if(ModbusRegister == "registre_31010_telecommande")
-            FATdatetime = (uint32_t) strtol(id(registre_31010_telecommande).state.c_str(), NULL, 16);
-          // Validation de la présence de données
-          if (FATdatetime == 0 || std::isnan(FATdatetime)) {
-            ESP_LOGW("update_datetime_from_modbus", "No data at address %s", ModbusRegister.c_str());
-            return;
-          }
-          uint16_t date_reg = FATdatetime >> 16;
-          uint16_t time_reg = FATdatetime & 0xFFFF;
-          // Décodage avec validation
-          uint16_t year = 1980 + ((date_reg >> 9) & 0x7F);
-          uint8_t month = (date_reg >> 5) & 0x0F;
-          uint8_t day = date_reg & 0x1F;
-          uint8_t hour = (time_reg >> 11) & 0x1F;
-          uint8_t minute = (time_reg >> 5) & 0x3F;
-          uint8_t second = (time_reg & 0x1F) << 1;
-          // Validation de la variable ESPTime
-          if (year < 2016) {
-            ESP_LOGE("update_datetime_from_modbus", "Decoded date %04u-%02u-%02u is before minimum (2016-01-01)", year, month, day);
-            return;
-          }
-          if (year > 2100) {
-            ESP_LOGE("update_datetime_from_modbus", "Year %04u exceeds maximum (2100)", year);
-            return;
-          }
-          if (month < 1 || month > 12) {
-            ESP_LOGE("update_datetime_from_modbus", "Invalid month: %02u", month);
-            return;
-          }
-          if (day < 1 || day > 31) {
-            ESP_LOGE("update_datetime_from_modbus", "Invalid day: %02u", day);
-            return;
-          }
-          if (hour > 23 || minute > 59 || second > 59) {
-            ESP_LOGE("update_datetime_from_modbus", "Invalid time: %02u:%02u:%02u", hour, minute, second);
-            return;
-          }
-          // Mise à jour du registre datetime correspondant
-          if(datetimeRegister == "vacances_debut") {
-            auto call_vacances_debut = id(vacances_debut).make_call();
-            call_vacances_debut.set_datetime(year, month, day, hour, minute, second);
-            call_vacances_debut.perform();
-            ESP_LOGD("update_datetime_from_modbus_vacances_debut", "Decoded: %04u-%02u-%02u %02u:%02u:%02u from 0x%04x-%04x", year, month, day, hour, minute, second, date_reg, time_reg);
-          }
-          else if(datetimeRegister == "vacances_fin") {
-            auto call_vacances_fin = id(vacances_fin).make_call();
-            call_vacances_fin.set_datetime(year, month, day, hour, minute, second);
-            call_vacances_fin.perform();
-            ESP_LOGD("update_datetime_from_modbus_vacances_fin", "Decoded: %04u-%02u-%02u %02u:%02u:%02u from 0x%04x-%04x", year, month, day, hour, minute, second, date_reg, time_reg);
-          }
   - id: decode_program_schedule
     mode: parallel
     parameters:
@@ -425,10 +266,10 @@ script:
           };
           std::string out = "";
           std::string raw = "";
-          if (prog == "a") raw = id(proga).state;
-          else if (prog == "b") raw = id(progb).state;
-          else if (prog == "c") raw = id(progc).state;
-          else if (prog == "d") raw = id(progd).state;
+          if (prog == "a") raw = id(proga).get_state();
+          else if (prog == "b") raw = id(progb).get_state();
+          else if (prog == "c") raw = id(progc).get_state();
+          else if (prog == "d") raw = id(progd).get_state();
           // Vérification de la taille des données brutes
           if (raw.size() < 56) {
             out = std::string("Erreur : données insuffisantes");
@@ -477,44 +318,32 @@ globals:
     restore_value: no
     initial_value: ""
 
-time:
-  - platform: homeassistant
-    id: homeassistant_time
-    timezone: "Europe/Paris"
-
 datetime:
-#  - platform: template (plus besoin avec l'intégration Home Assistant du temps)
-#    name: "Réglage Date⁄Heure"
-#    id: reglage_date_heure
-#    type: datetime # Pour régler la date ET l'heure
-#    icon: mdi:clock-edit
-#    entity_category: config
-#    optimistic: true
-#    set_action:
-#      - lambda: |-
-#          // S'assure que la date/heure n'est pas nulle avant de mettre à jour le Modbus
-#          if (x.year != 0 && x.month != 0 && x.day_of_month != 0 && x.hour != 0 && x.minute != 0 && x.second != 0) {
-#            id(update_modbus_from_datetime).execute("registre_16_telecommande", "reglage_date_heure");
-#          }
   - platform: template
     name: "Vacances début"
     id: vacances_debut
     type: datetime # Pour régler la date ET l'heure
     icon: mdi:calendar-start-outline
-    entity_category: config
     optimistic: true
   - platform: template
     name: "Vacances fin"
     id: vacances_fin
     type: datetime # Pour régler la date ET l'heure
     icon: mdi:calendar-end-outline
-    entity_category: config
     optimistic: true
+
+.canal_modele: &canal_modele
+    platform: modbus_controller
+    modbus_controller_id: modbus_telecommande_fast
+    icon: mdi:valve
+    device_class: opening
+    register_type: holding
+    address: 5029
 
 binary_sensor:
   # Registre 131
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
+    modbus_controller_id: modbus_telecommande_fast
     id: etat_degivrage
     name: "État dégivrage"
     icon: mdi:snowflake-melt
@@ -522,92 +351,60 @@ binary_sensor:
     register_type: holding 
     address: 131
   # Registre 5029
-  - &canal
-    platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
+  - <<: *canal_modele
     id: canal_k1a
     name: Canal ${K1a}
-    icon: mdi:valve
-    device_class: opening
-    register_type: holding
-    address: 5029
     bitmask: 0x1
-  - <<: *canal
+  - <<: *canal_modele
     id: canal_k1b
     name: Canal ${K1b}
     internal: ${cacher_canal_k1b}
     bitmask: 0x2
-  - <<: *canal
+  - <<: *canal_modele
     id: canal_k2
     name: Canal ${K2}
     internal: ${nombre_thermostats | int < 2}
     bitmask: 0x4
-  - <<: *canal
+  - <<: *canal_modele
     id: canal_k3
     name: Canal ${K3}
     internal: ${nombre_thermostats | int < 3}
     bitmask: 0x8
-  - <<: *canal
+  - <<: *canal_modele
     id: canal_k4
     name: Canal ${K4}
     internal: ${nombre_thermostats | int < 4}
     bitmask: 0x10
-  - <<: *canal
+  - <<: *canal_modele
     id: canal_k5
     name: Canal ${K5}
     internal: ${nombre_thermostats | int < 5}
     bitmask: 0x20
-  - <<: *canal
+  - <<: *canal_modele
     id: canal_k6
     name: Canal ${K6}
     internal: ${nombre_thermostats | int < 6}
     bitmask: 0x40
-  - <<: *canal
+  - <<: *canal_modele
     id: canal_k7
     name: Canal ${K7}
     internal: ${nombre_thermostats | int < 7}
     bitmask: 0x80
-  - <<: *canal
+  - <<: *canal_modele
     id: canal_k8
     name: Canal ${K8}
     internal: ${nombre_thermostats | int < 8}
     bitmask: 0x100
-  - <<: *canal
+  - <<: *canal_modele
     id: canal_k9
     name: Canal ${K9}
     internal: ${nombre_thermostats | int < 9}
     bitmask: 0x200
-  - platform: template
-    id: status_vacances
-    name: "Status vacances"
-    icon: mdi:beach
-    device_class: light
-    lambda: |-
-      uint32_t t_deb = (uint32_t) strtol(id(registre_31008_telecommande).state.c_str(), NULL, 16);
-      uint32_t t_fin = (uint32_t) strtol(id(registre_31010_telecommande).state.c_str(), NULL, 16);
-      uint32_t t_now = (uint32_t) strtol(id(registre_16_telecommande).state.c_str(), NULL, 16);
-      if (std::isnan(t_deb) || std::isnan(t_fin) || std::isnan(t_now) || t_deb == 0 || t_fin == 0 || t_fin <= t_deb || t_now <= t_deb || t_fin <= t_now) {
-        return false;
-      }
-      return true;
-  - platform: template
-    id: status_hors_gel
-    name: "Status hors-gel"
-    icon: mdi:snowflake
-    device_class: light
-    lambda: |-
-      uint32_t t_deb = (uint32_t) strtol(id(registre_31008_telecommande).state.c_str(), NULL, 16);
-      uint32_t t_fin = (uint32_t) strtol(id(registre_31010_telecommande).state.c_str(), NULL, 16);
-      uint32_t t_now = (uint32_t) strtol(id(registre_16_telecommande).state.c_str(), NULL, 16);
-      if (std::isnan(t_deb) || std::isnan(t_fin) || std::isnan(t_now) || t_deb == 0 || t_fin != 0 || t_now <= t_deb) {
-        return false;
-      }
-      return true;
 
 text_sensor:
   # Registre 1
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande_lent
+    modbus_controller_id: modbus_telecommande_steady
     id: version_logiciel_telecommande
     name: "Version logiciel télécommande"
     icon: mdi:package
@@ -616,29 +413,29 @@ text_sensor:
     address: 1
     raw_encode: HEXBYTES
   # Registre 14
-  - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande_lent
-    id: identifiant_ihm
-    name: "Identifiant IHM"
-    icon: mdi:identifier
-    entity_category: diagnostic
-    register_type: holding
-    address: 14
-    response_size: 4
-    raw_encode: HEXBYTES
+#  - platform: modbus_controller
+#    modbus_controller_id: modbus_telecommande_veryslow
+#    id: identifiant_ihm
+#    name: "Identifiant IHM"
+#    icon: mdi:identifier
+#    entity_category: diagnostic
+#    register_type: holding
+#    address: 14
+#    response_size: 4
+#    raw_encode: HEXBYTES
   # Registre 16 interne
-  - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
-    id: registre_16_telecommande
-    # name: "Registre 16 interne"
-    internal: true
-    register_type: holding
-    address: 16
-    response_size: 4
-    raw_encode: HEXBYTES
+#  - platform: modbus_controller
+#    modbus_controller_id: modbus_telecommande_fast
+#    id: registre_16_telecommande
+#    # name: "Registre 16 interne"
+#    internal: true
+#    register_type: holding
+#    address: 16
+#    response_size: 4
+#    raw_encode: HEXBYTES
   # Registre 51
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
+    modbus_controller_id: modbus_telecommande_fast
     id: protection_compresseur
     name: "Protection compresseur"
     icon: mdi:security
@@ -648,7 +445,7 @@ text_sensor:
     raw_encode: HEXBYTES
   # Registre 90
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
+    modbus_controller_id: modbus_telecommande_fast
     id: defaut_unite_exterieure
     name: "Défaut unité extérieure"
     icon: mdi:alert-octagon
@@ -657,29 +454,30 @@ text_sensor:
     address: 90
     raw_encode: HEXBYTES
   # Registre 6021
-  - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
-    id: etat_circuit_frigo
-    name: "État du circuit frigo"
-    icon: mdi:valve
-    register_type: holding
-    address: 6021
-    raw_encode: HEXBYTES
-    # Lambda pour décoder la valeur numérique en description textuelle
-    lambda: |-
-      uint16_t value = modbus::helpers::word_from_hex_str(x, 0);
-      switch (value) {
-        case 0: return std::string("État initial");
-        case 1: return std::string("ECS");
-        case 2: return std::string("Air");
-        case 3: return std::string("Standby");
-        case 4: return std::string("Standby sécurité");
-        case 5: return std::string("En cours de modification");
-        default: return std::string("Unknown");
-      }
+#  - platform: modbus_controller
+#    modbus_controller_id: modbus_telecommande_fast
+#    id: etat_circuit_frigo
+#    name: "État du circuit frigo"
+#    icon: mdi:valve
+#    register_type: holding
+#    address: 6021
+#    raw_encode: HEXBYTES
+#    # Lambda pour décoder la valeur numérique en description textuelle
+#    lambda: |-
+#      uint16_t value = modbus::helpers::word_from_hex_str(x, 0);
+#      switch (value) {
+#        case 0: return std::string("État initial");
+#        case 1: return std::string("ECS");
+#        case 2: return std::string("Air");
+#        case 3: return std::string("Standby");
+#        case 4: return std::string("Standby sécurité");
+#        case 5: return std::string("En cours de modification");
+#        default: return std::string("Unknown");
+#      }
+#      return x;
   # Registre 20063
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande_lent
+    modbus_controller_id: modbus_telecommande_veryslow
     id: etat_filtre
     name: "État du filtre"
     icon: mdi:air-filter
@@ -699,7 +497,7 @@ text_sensor:
       return std::string("Unknown");
   # Registre 20162
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
+    modbus_controller_id: modbus_telecommande_fast
     id: defauts
     name: "Défauts"
     icon: mdi:clipboard-alert-outline
@@ -748,33 +546,27 @@ text_sensor:
       return out;
   # Registre 31008 interne
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande_lent
+    modbus_controller_id: modbus_telecommande_steady
     id: registre_31008_telecommande
-    # name: "Registre 31008 interne"
-    internal: true
+    name: "Registre 31008 interne"
+    # internal: true
     register_type: holding
     address: 31008
     response_size: 4
     raw_encode: HEXBYTES
   # Registre 31010 interne
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande_lent
+    modbus_controller_id: modbus_telecommande_steady
     id: registre_31010_telecommande
-    # name: "Registre 31010 interne"
-    internal: true
+    name: "Registre 31010 interne"
+    # internal: true
     register_type: holding
     address: 31010
     response_size: 4
     raw_encode: HEXBYTES
-    on_value:
-      then:
-        - lambda: |-
-            if ((uint32_t) strtol(x.c_str(), NULL, 16) == 0) {
-              id(vacances).turn_off();
-            }
   # Registre 31200 interne
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
+    modbus_controller_id: modbus_telecommande_steady
     id: proga
     # name: "Progr. A dataset"
     internal: true
@@ -786,7 +578,7 @@ text_sensor:
     raw_encode: HEXBYTES
   # Registre 31214 interne
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
+    modbus_controller_id: modbus_telecommande_steady
     id: progb
     # name: "Progr. B dataset"
     internal: true
@@ -798,7 +590,7 @@ text_sensor:
     raw_encode: HEXBYTES
   # Registre 31228 interne
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
+    modbus_controller_id: modbus_telecommande_steady
     id: progc
     # name: "Progr. C dataset"
     internal: true
@@ -810,7 +602,7 @@ text_sensor:
     raw_encode: HEXBYTES
   # Registre 31242 interne
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
+    modbus_controller_id: modbus_telecommande_steady
     id: progd
     # name: "Progr. D dataset"
     internal: true
@@ -826,59 +618,66 @@ text_sensor:
     icon: mdi:calendar-multiselect
     lambda: |-
       id(decode_program_schedule).execute("a");
-      return id(proga_text).state;
+      return id(proga_text).get_state();
   - platform: template
     id: progb_text
     name: "Progr. B"
     icon: mdi:calendar-multiselect
     lambda: |-
       id(decode_program_schedule).execute("b");
-      return id(progb_text).state;
+      return id(progb_text).get_state();
   - platform: template
     id: progc_text
     name: "Progr. C"
     icon: mdi:calendar-multiselect
     lambda: |-
       id(decode_program_schedule).execute("c");
-      return id(progc_text).state;
+      return id(progc_text).get_state();
   - platform: template
     id: progd_text
     name: "Progr. D"
     icon: mdi:calendar-multiselect
     lambda: |-
       id(decode_program_schedule).execute("d");
-      return id(progd_text).state;
+      return id(progd_text).get_state();
+
+.themperature_modele: &temperature_modele
+    platform: modbus_controller
+    modbus_controller_id: modbus_telecommande_fast
+    icon: mdi:thermometer
+    device_class: temperature
+    state_class: measurement
+    register_type: holding
+    value_type: S_WORD
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.01
 
 sensor:
-  # Registre 7
+  # Registre 30
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
-    id: consigne_ventilateur_ui
-    name: "Consigne ventilateur UI"
-    icon: mdi:fan-speed-2
-    register_type: holding
-    address: 7
+    modbus_controller_id: modbus_telecommande_fast
+    id: etat_30
+    name: "État 30"
+    icon: mdi:ufo
+    entity_category: diagnostic
     value_type: U_WORD
-    unit_of_measurement: "rpm"
-    accuracy_decimals: 1
-    filters:
-      - multiply: 0.1
-  # Registre 8
+    register_type: holding
+    address: 30
+  # Registre 35
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
-    name: "Consigne compresseur"
-    id: consigne_compresseur
-    icon: mdi:sine-wave
-    register_type: holding
-    address: 8
+    modbus_controller_id: modbus_telecommande_fast
+    id: etat_35
+    name: "État 35"
+    icon: mdi:ufo
+    entity_category: diagnostic
     value_type: U_WORD
-    unit_of_measurement: "Hz"
-    accuracy_decimals: 1
-    filters:
-      - multiply: 0.1
+    register_type: holding
+    address: 35
   # Registre 39
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
+    modbus_controller_id: modbus_telecommande_fast
     id: temperature_exterieure_thoa
     name: "Température extérieure ThoA"
     icon: mdi:thermometer-minus
@@ -894,7 +693,7 @@ sensor:
       - multiply: 0.01
   # Registre 42
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
+    modbus_controller_id: modbus_telecommande_fast
     id: echangeur_exterieur_thor1
     name: "Échangeur extérieur ThoR1"
     icon: mdi:thermometer
@@ -910,7 +709,7 @@ sensor:
       - multiply: 0.01
   # Registre 44
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
+    modbus_controller_id: modbus_telecommande_fast
     id: temperature_sortie_compresseur
     name: "Température sortie compresseur"
     icon: mdi:fire
@@ -926,7 +725,7 @@ sensor:
       - multiply: 0.01
   # Registre 49
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
+    modbus_controller_id: modbus_telecommande_fast
     id: courant_compresseur
     name: "Courant compresseur"
     icon: mdi:current-ac
@@ -941,7 +740,7 @@ sensor:
       - multiply: 0.01
   # Registre 61
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
+    modbus_controller_id: modbus_telecommande_fast
     id: vitesse_ventilateur_ui
     name: "Vitesse ventilateur UI"
     icon: mdi:fan-speed-2
@@ -956,7 +755,7 @@ sensor:
       - multiply: 0.1
   # Registre 66
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
+    modbus_controller_id: modbus_telecommande_fast
     id: frequence_compresseur
     name: "Fréquence compresseur"
     icon: mdi:sine-wave
@@ -971,7 +770,7 @@ sensor:
       - multiply: 0.1
   # Registre 72
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande_lent
+    modbus_controller_id: modbus_telecommande_veryslow
     id: temps_compresseur_on
     name: "Temps compresseur ON"
     icon: mdi:timer-play-outline
@@ -984,7 +783,7 @@ sensor:
     unit_of_measurement: "s"
   # Registre 91
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
+    modbus_controller_id: modbus_telecommande_fast
     id: position_detendeur_eev
     name: "Position détendeur EEV"
     icon: mdi:valve-open
@@ -997,7 +796,7 @@ sensor:
     accuracy_decimals: 0
   # Registre 93
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
+    modbus_controller_id: modbus_telecommande_fast
     id: niveau_ventilateur_exterieur
     name: "Niveau ventilateur extérieur"
     icon: mdi:fan-auto
@@ -1010,7 +809,7 @@ sensor:
     accuracy_decimals: 0
   # Registre 94
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
+    modbus_controller_id: modbus_telecommande_fast
     id: angle_vanne_3_voies_1_2
     name: "Angle vanne 3 voies 1⁄2''"
     icon: mdi:valve
@@ -1023,7 +822,7 @@ sensor:
     accuracy_decimals: 0
   # Registre 95
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
+    modbus_controller_id: modbus_telecommande_fast
     id: angle_vanne_3_voies_1_4
     name: "Angle vanne 3 voies 1⁄4''"
     icon: mdi:valve
@@ -1036,7 +835,7 @@ sensor:
     accuracy_decimals: 0
   # Registre 115
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
+    modbus_controller_id: modbus_telecommande_fast
     id: ligne_gaz_th3
     name: "Ligne gaz Th3"
     icon: mdi:thermometer
@@ -1052,7 +851,7 @@ sensor:
       - multiply: 0.01
   # Registre 116
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
+    modbus_controller_id: modbus_telecommande_fast
     id: echangeur_air_crosse_th5
     name: "Échangeur air crosse Th5"
     icon: mdi:thermometer
@@ -1068,7 +867,7 @@ sensor:
       - multiply: 0.01
   # Registre 117
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
+    modbus_controller_id: modbus_telecommande_fast
     id: echangeur_air_capillaire_th6
     name: "Échangeur air capillaire Th6"
     icon: mdi:thermometer
@@ -1084,16 +883,17 @@ sensor:
       - multiply: 0.01
   # Registre 142
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
-    id: canaux_actifs
-    name: "Canaux actifs"
+    modbus_controller_id: modbus_telecommande_fast
+    id: nombre_canaux_actives
+    name: "Nombre canaux activés"
+    icon: mdi:numeric
     entity_category: diagnostic
     value_type: U_WORD
     register_type: holding
     address: 142
   # Registre 150
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande_lent
+    modbus_controller_id: modbus_telecommande_veryslow
     id: temps_compresseur_off
     name: "Temps compresseur OFF"
     icon: mdi:timer-pause-outline
@@ -1104,93 +904,68 @@ sensor:
     device_class: duration
     # state_class: total_increasing  # Si c'est un compteur cumulatif
     unit_of_measurement: "s"
-  # Registre 157
-  - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
-    id: pression_statique_cible
-    name: "Pression statique cible"
-    icon: mdi:gauge-low
-    entity_category: diagnostic
-    device_class: pressure
-    state_class: measurement
-    register_type: holding
-    address: 157
-    value_type: U_WORD
-    unit_of_measurement: "Pa"
-    accuracy_decimals: 0
   # Registre 190
-  - &temperature_commune
-    platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
+  - <<: *temperature_modele
     id: temperature_k1a
     name: "Température ${K1a}"
-    icon: mdi:thermometer
-    device_class: temperature
-    state_class: measurement
-    register_type: holding
     address: 190
-    value_type: S_WORD
-    unit_of_measurement: "°C"
-    accuracy_decimals: 1
-    filters:
-      - multiply: 0.01 
   # Registre 191
-  - <<: *temperature_commune
+  - <<: *temperature_modele
     id: temperature_k1b
     name: "Température ${K1b}"
     internal: ${cacher_canal_k1b}
     address: 191
   # Registre 192
-  - <<: *temperature_commune
+  - <<: *temperature_modele
     id: temperature_k2
     name: "Température ${K2}"
     internal: ${nombre_thermostats | int < 2}
     address: 192
   # Registre 193
-  - <<: *temperature_commune
+  - <<: *temperature_modele
     id: temperature_k3
     name: "Température ${K3}"
     internal: ${nombre_thermostats | int < 3}
     address: 193
   # Registre 194
-  - <<: *temperature_commune
+  - <<: *temperature_modele
     id: temperature_k4
     name: "Température ${K4}"
     internal: ${nombre_thermostats | int < 4}
     address: 194
   # Registre 195
-  - <<: *temperature_commune
+  - <<: *temperature_modele
     id: temperature_k5
     name: "Température ${K5}"
     internal: ${nombre_thermostats | int < 5}
     address: 195
   # Registre 196
-  - <<: *temperature_commune
+  - <<: *temperature_modele
     id: temperature_k6
     name: "Température ${K6}"
     internal: ${nombre_thermostats | int < 6}
     address: 196
   # Registre 197
-  - <<: *temperature_commune
+  - <<: *temperature_modele
     id: temperature_k7
     name: "Température ${K7}"
     internal: ${nombre_thermostats | int < 7}
     address: 197
   # Registre 198
-  - <<: *temperature_commune
+  - <<: *temperature_modele
     id: temperature_k8
     name: "Température ${K8}"
     internal: ${nombre_thermostats | int < 8}
     address: 198
   # Registre 199
-  - <<: *temperature_commune
+  - <<: *temperature_modele
     id: temperature_k9
     name: "Température ${K9}"
     internal: ${nombre_thermostats | int < 9}
     address: 199
   # Registre 20047
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande_lent
+    modbus_controller_id: modbus_telecommande_veryslow
     id: temps_ventilateur_on
     name: "Temps ventilateur ON"
     icon: mdi:timer-play-outline
@@ -1203,7 +978,7 @@ sensor:
     unit_of_measurement: "s"
   # Registre 20049
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande_lent
+    modbus_controller_id: modbus_telecommande_veryslow
     id: temps_cumul_compresseur_on
     name: "Temps cumul compresseur ON"
     icon: mdi:timer-play-outline
@@ -1216,7 +991,7 @@ sensor:
     unit_of_measurement: "s"
   # Registre 21668
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande_lent
+    modbus_controller_id: modbus_telecommande_veryslow
     id: conso_chauffage
     name: "Conso chauffage"
     icon: mdi:lightning-bolt
@@ -1228,7 +1003,7 @@ sensor:
     unit_of_measurement: "kWh"
   # Registre 21670
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande_lent
+    modbus_controller_id: modbus_telecommande_veryslow
     id: conso_chauffage_appoint
     name: "Conso chauffage appoint"
     icon: mdi:lightning-bolt
@@ -1240,7 +1015,7 @@ sensor:
     unit_of_measurement: "kWh"
   # Registre 21676
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande_lent
+    modbus_controller_id: modbus_telecommande_veryslow
     id: conso_rafraichissement
     name: "Conso rafraichissement"
     icon: mdi:lightning-bolt
@@ -1252,7 +1027,7 @@ sensor:
     unit_of_measurement: "kWh"
   # Registre 21678
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande_lent
+    modbus_controller_id: modbus_telecommande_veryslow
     id: cout_chauffage
     name: "Coût chauffage"
     icon: mdi:cash
@@ -1267,7 +1042,7 @@ sensor:
       - multiply: 0.001
   # Registre 21680
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande_lent
+    modbus_controller_id: modbus_telecommande_veryslow
     id: cout_rafraichissement
     name: "Coût rafraichissement"
     icon: mdi:cash
@@ -1282,8 +1057,8 @@ sensor:
       - multiply: 0.001
   # Registre 30026
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande_lent
-    id: nb_canaux
+    modbus_controller_id: modbus_telecommande_steady
+    id: nombre_canaux_regles
     name: "Nombre de canaux réglés"
     icon: mdi:numeric
     entity_category: diagnostic
@@ -1294,39 +1069,10 @@ sensor:
     filters:
       # Soustrait 1 à la valeur lue du registre
       - lambda: return x - 1;
-  # Registre 31007
-  - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande_lent
-    id: composition_foyer
-    name: "Composition du foyer"
-    icon: mdi:account-group
-    entity_category: diagnostic
-    register_type: holding
-    address: 31007
-    value_type: U_WORD
-    accuracy_decimals: 0
-    filters:
-      # Ajoute 2 à la valeur lue du registre
-      - lambda: return x + 2;
-  # Registre 31013
-  - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande_lent
-    id: tarif_kwh
-    name: "Tarif kWh"
-    icon: mdi:currency-eur
-    entity_category: diagnostic
-    device_class: monetary
-    register_type: holding
-    address: 31013
-    value_type: U_WORD
-    unit_of_measurement: "€/kWh"
-    accuracy_decimals: 3
-    filters:
-      - multiply: 0.001
 #  # Registre 31100 (doublon avec la consigne du modbus utilisateur)
 #  - &consigne_zone
 #    platform: modbus_controller
-#    modbus_controller_id: modbus_telecommande
+#    modbus_controller_id: modbus_telecommande_fast
 #    id: consigne_k1a
 #    name: "Consigne zone ${K1a}"
 #    icon: mdi:thermostat
@@ -1395,32 +1141,79 @@ sensor:
 #  - id: !remove ${nombre_thermostats | int < 9 and "consigne_k9"}
 
 number:
-  # Registre 9 interne
+  # Registre 7
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
-    id: registre_9_telecommande
-    # name: "Registre 9 interne"
-    internal: true
+    modbus_controller_id: modbus_telecommande_fast
+    id: consigne_ventilateur_ui
+    name: "Consigne ventilateur UI"
+    icon: mdi:fan-speed-2
+    entity_category: config
+    mode: box
     register_type: holding
-    address: 9
+    address: 7
     value_type: U_WORD
     use_write_multiple: true
-    on_value:
-      - lambda: |-
-          id(update_mode_air).execute();
+    unit_of_measurement: "rpm"
+    min_value: 0 #->150
+    max_value: 750
+    multiply: 10
+    write_lambda: |-
+      // ici x = valeur demandée (en Hz, avant multiplicateur)
+      if (x > 0 && x < 150) {
+        ESP_LOGW("modbus", "Valeur interdite (%f rpm). Forcée à 0 rpm.", x);
+        return 0;   // renvoit une valeur valide
+      }
+      return x*10;  // valeur acceptée
+  # Registre 8
+  - platform: modbus_controller
+    modbus_controller_id: modbus_telecommande_fast
+    name: "Consigne compresseur"
+    id: consigne_compresseur
+    icon: mdi:sine-wave
+    entity_category: config
+    mode: box
+    register_type: holding
+    address: 8
+    value_type: U_WORD
+    use_write_multiple: true
+    unit_of_measurement: "Hz"
+    step: 0.1
+    min_value: 0 #->10
+    max_value: 83
+    multiply: 10
+    write_lambda: |-
+      // ici x = valeur demandée (en Hz, avant multiplicateur)
+      if (x > 0 && x < 10) {
+        ESP_LOGW("modbus", "Valeur interdite (%f Hz). Forcée à 0 Hz.", x);
+        return 0;   // renvoit une valeur valide
+      }
+      return x*10;  // valeur acceptée
+#  # Registre 9 interne
+#  - platform: modbus_controller
+#    modbus_controller_id: modbus_telecommande_fast
+#    id: registre_9_telecommande
+#    # name: "Registre 9 interne"
+#    internal: true
+#    register_type: holding
+#    address: 9
+#    value_type: U_WORD
+#    use_write_multiple: true
+#    on_value:
+#      - lambda: |-
+#          id(update_mode_air).execute();
   # Registre 64
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
+    modbus_controller_id: modbus_telecommande_fast
     id: debit_air_cible
     name: "Débit air cible"
     icon: mdi:turbine
     entity_category: config
+    mode: box
     register_type: holding
     address: 64
     value_type: U_WORD
     use_write_multiple: true
     unit_of_measurement: "m³/h"
-    step: 1
     min_value: 0 #->100
     max_value: 1200
     write_lambda: |-
@@ -1432,11 +1225,12 @@ number:
       return x;  // valeur acceptée
   # Registre 152
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
+    modbus_controller_id: modbus_telecommande_fast
     id: vitesse_air_cible
     name: "Vitesse air cible"
     icon: mdi:windsock
     entity_category: config
+    mode: box
     register_type: holding
     address: 152
     value_type: U_WORD
@@ -1446,9 +1240,25 @@ number:
     min_value: 0
     max_value: 5
     multiply: 10
+  # Registre 157
+  - platform: modbus_controller
+    modbus_controller_id: modbus_telecommande_fast
+    mode: box
+    id: pression_statique_cible
+    name: "Pression statique cible"
+    icon: mdi:gauge-low
+    entity_category: diagnostic
+    device_class: pressure
+    register_type: holding
+    address: 157
+    value_type: U_WORD
+    use_write_multiple: true
+    unit_of_measurement: "Pa"
+    min_value: 10
+    max_value: 50
   # Registre 21001
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
+    modbus_controller_id: modbus_telecommande_fast
     id: registre_21001
     # name: "Registre 21001"
     internal: true
@@ -1458,11 +1268,12 @@ number:
     use_write_multiple: true
   # Registre 21011
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
+    modbus_controller_id: modbus_telecommande_fast
     id: consigne_ventilateur_ui_test
-    name: "Consigne ventilateur UI Test"
+    name: "Consigne ventilateur UI test"
     icon: mdi:fan-speed-2
     entity_category: config
+    mode: box
     register_type: holding
     address: 21011
     value_type: U_WORD
@@ -1481,11 +1292,12 @@ number:
       return x*10;  // valeur acceptée
   # Registre 21013
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
+    modbus_controller_id: modbus_telecommande_fast
     id: consigne_compresseur_test
     name: "Consigne compresseur test"
     icon: mdi:sine-wave
     entity_category: config
+    mode: box
     register_type: holding
     address: 21013
     value_type: S_WORD
@@ -1502,56 +1314,74 @@ number:
         return 0;   // renvoit une valeur valide
       }
       return x*10;  // valeur acceptée
+  # Registre 31013
+  - platform: modbus_controller
+    modbus_controller_id: modbus_telecommande_steady
+    id: tarif_kwh
+    name: "Tarif kWh"
+    icon: mdi:currency-eur
+    entity_category: config
+    mode: box
+    device_class: monetary
+    register_type: holding
+    address: 31013
+    value_type: U_WORD
+    use_write_multiple: true
+    unit_of_measurement: "€/kWh"
+    step: 0.001
+    min_value: 0.05
+    max_value: 1
+    multiply: 1000
 
 select:
-  # Registre 9
-  - platform: template
-    id: mode_air
-    name: "Mode air"
-    icon: mdi:air-conditioner
-    options:
-      - "Off"
-      - "Confort Chauffage"
-      - "Eco Chauffage"
-      - "Prog A Chauffage"
-      - "Prog B Chauffage"
-      - "Confort Clim"
-      - "Boost Clim"
-      - "Prog C Clim"
-      - "Prog D Clim"
-      - "Ventilation"
-    lambda: |-
-      id(update_mode_air).execute();
-      return std::string(id(mode_air).current_option());
-    set_action:
-      lambda: |-
-        uint16_t new_air_mode;
-        if (x == "Off") { new_air_mode = 0; }
-        else if (x == "Confort Chauffage") { new_air_mode = 1; }
-        else if (x == "Eco Chauffage") { new_air_mode = 2; }
-        else if (x == "Prog A Chauffage") { new_air_mode = 3; }
-        else if (x == "Prog B Chauffage") { new_air_mode = 4; }
-        else if (x == "Confort Clim") { new_air_mode = 5; }
-        else if (x == "Boost Clim") { new_air_mode = 6; }
-        else if (x == "Prog C Clim") { new_air_mode = 7; }
-        else if (x == "Prog D Clim") { new_air_mode = 8; }
-        else if (x == "Ventilation") { new_air_mode = 9; }
-        else { return; } // Arrêt si valeur non reconnue
-        ESP_LOGD("Mode air", "Mode choisi: %d", new_air_mode);
-        // 1. Récupérer la valeur 16-bit actuelle et isoler le Mode ECS (MSB)
-        uint16_t current_reg = (uint16_t)id(registre_9_telecommande).state;
-        uint16_t ecs_mode_msb = current_reg & 0xFF00;
-        // 2. Assemblage : [ECS (MSB)] | [Nouveau Mode AIR (LSB)]
-        uint16_t new_value = ecs_mode_msb | new_air_mode;
-        // 3. Écrire la nouvelle valeur complète dans le registre 9
-        auto call = id(registre_9_telecommande).make_call();
-        call.set_value(new_value);
-        call.perform();
-        //Mise à jour de la valeur du select
-        id(update_mode_air).execute();
+#  # Registre 9
+#  - platform: template
+#    id: mode_air
+#    name: "Mode air"
+#    icon: mdi:air-conditioner
+#    options:
+#      - "Off"
+#      - "Confort Chauffage"
+#      - "Eco Chauffage"
+#      - "Prog A Chauffage"
+#      - "Prog B Chauffage"
+#      - "Confort Clim"
+#      - "Boost Clim"
+#      - "Prog C Clim"
+#      - "Prog D Clim"
+#      - "Ventilation"
+#    lambda: |-
+#      id(update_mode_air).execute();
+#      return std::string(id(mode_air).current_option());
+#    set_action:
+#      lambda: |-
+#        uint16_t new_air_mode;
+#        if (x == "Off") { new_air_mode = 0; }
+#        else if (x == "Confort Chauffage") { new_air_mode = 1; }
+#        else if (x == "Eco Chauffage") { new_air_mode = 2; }
+#        else if (x == "Prog A Chauffage") { new_air_mode = 3; }
+#        else if (x == "Prog B Chauffage") { new_air_mode = 4; }
+#        else if (x == "Confort Clim") { new_air_mode = 5; }
+#        else if (x == "Boost Clim") { new_air_mode = 6; }
+#        else if (x == "Prog C Clim") { new_air_mode = 7; }
+#        else if (x == "Prog D Clim") { new_air_mode = 8; }
+#        else if (x == "Ventilation") { new_air_mode = 9; }
+#        else { return; } // Arrêt si valeur non reconnue
+#        ESP_LOGD("Mode air", "Mode choisi: %d", new_air_mode);
+#        // 1. Récupérer la valeur 16-bit actuelle et isoler le Mode ECS (MSB)
+#        uint16_t current_reg = (uint16_t)id(registre_9_telecommande).get_state();
+#        uint16_t ecs_mode_msb = current_reg & 0xFF00;
+#        // 2. Assemblage : [ECS (MSB)] | [Nouveau Mode AIR (LSB)]
+#        uint16_t new_value = ecs_mode_msb | new_air_mode;
+#        // 3. Écrire la nouvelle valeur complète dans le registre 9
+#        auto call = id(registre_9_telecommande).make_call();
+#        call.set_value(new_value);
+#        call.perform();
+#        //Mise à jour de la valeur du select
+#        id(update_mode_air).execute();
   # Registre 21000
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
+    modbus_controller_id: modbus_telecommande_fast
     id: mode_test
     name: "Mode test"
     icon: mdi:tools
@@ -1625,7 +1455,7 @@ select:
             }
   # Registre 31012
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande_lent
+    modbus_controller_id: modbus_telecommande_veryslow
     id: jour_cycle_antilegionnelle
     name: "Jour cycle antilégionnelle"
     icon: mdi:virus-off
@@ -1644,7 +1474,7 @@ select:
       "Dimanche": 7
   # Registre 31015
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande_lent
+    modbus_controller_id: modbus_telecommande_steady
     id: devise
     name: "Devise"
     icon: mdi:cash-multiple
@@ -1661,38 +1491,132 @@ switch:
     id: vacances
     name: "Vacances"
     icon: mdi:beach
-    entity_category: config
     restore_mode: ALWAYS_OFF
+    lambda: |-
+      // Regarde si la configuration correspond au mode vacances
+      uint32_t t_deb = (uint32_t) strtol(id(registre_31008_telecommande).get_state().c_str(), NULL, 16);
+      uint32_t t_fin = (uint32_t) strtol(id(registre_31010_telecommande).get_state().c_str(), NULL, 16);
+      uint32_t t_now = (uint32_t) strtol(id(registre_0x0010_user).get_state().c_str(), NULL, 16);
+      if (std::isnan(t_deb) || std::isnan(t_fin) || std::isnan(t_now) || t_deb == 0 || t_fin == 0 || t_fin <= t_deb || t_now <= t_deb || t_fin <= t_now) {
+        return false;
+      }
+      return true;
     turn_on_action:
-      - switch.turn_off: hors_gel
+      - lambda: |-
+          // Mettre à jour les registres Modbus avec les dates de début et de fin des vacances
+          id(publish_datetime_into_modbus).execute("vacances_debut", "registre_31008_telecommande");
+          id(publish_datetime_into_modbus).execute("vacances_fin", "registre_31010_telecommande");
+    turn_off_action:
+      - lambda: |-
+          // On met à zéro le début des vacances
+          std::vector<uint16_t> regs_debut;
+          regs_debut.reserve(2);
+          regs_debut.push_back((uint16_t) 0);
+          regs_debut.push_back((uint16_t) 0);
+          id(modbus_telecommande_async).write_multiple_registers(31008, regs_debut);
+          // On met à jour le registre correspondant ainsi que le datetime sans provoquer de lecture sur le modbus
+          id(registre_31008_telecommande).publish_state("00000000");
+          id(copy_register_state_into_datetime).execute("registre_31008_telecommande", "vacances_debut");
+          // Puis on met à zéro la fin des vacances
+          std::vector<uint16_t> regs_fin;
+          regs_fin.reserve(2);
+          regs_fin.push_back((uint16_t) 0);
+          regs_fin.push_back((uint16_t) 0);
+          id(modbus_telecommande_async).write_multiple_registers(31010, regs_fin);
+          // On met à jour le registre correspondant ainsi que le datetime sans provoquer de lecture sur le modbus
+          id(registre_31010_telecommande).publish_state("00000000");
+          id(copy_register_state_into_datetime).execute("registre_31010_telecommande", "vacances_fin");
+          // Finalement, on désactive le hors-gel
+          id(hors_gel).publish_state(false);
   - platform: template
     id: hors_gel
     name: "Hors-gel"
     icon: mdi:snowflake
-    entity_category: config
     restore_mode: ALWAYS_OFF
+    lambda: |-
+      // Regarde si la configuration correspond au mode hors-gel
+      uint32_t t_deb = (uint32_t) strtol(id(registre_31008_telecommande).get_state().c_str(), NULL, 16);
+      uint32_t t_fin = (uint32_t) strtol(id(registre_31010_telecommande).get_state().c_str(), NULL, 16);
+      uint32_t t_now = (uint32_t) strtol(id(registre_0x0010_user).get_state().c_str(), NULL, 16);
+      if (std::isnan(t_deb) || std::isnan(t_fin) || std::isnan(t_now) || t_deb == 0 || t_fin != 0 || t_now <= t_deb) {
+        return false;
+      }
+      return true;
     turn_on_action:
-      - switch.turn_off: vacances
+      - lambda: |-
+          // On prend la valeur actuelle de la date et l'heure.
+          std::string now_str = id(registre_0x0010_user).get_state();
+          uint32_t now = (uint32_t) strtol(now_str.c_str(), NULL, 16);
+          uint16_t date_reg = (uint16_t) (now >> 16);
+          uint16_t time_reg = (uint16_t) (now & 0xFFFF);
+          // On la copie dans le début des vacances.
+          std::vector<uint16_t> regs_debut;
+          regs_debut.reserve(2);
+          regs_debut.push_back((uint16_t) date_reg);
+          regs_debut.push_back((uint16_t) time_reg);
+          id(modbus_telecommande_async).write_multiple_registers(31008, regs_debut);
+          // On met à jour le registre correspondant ainsi que le datetime sans provoquer de lecture sur le modbus.
+          id(registre_31008_telecommande).publish_state(now_str);
+          id(copy_register_state_into_datetime).execute("registre_31008_telecommande", "vacances_debut");
+          // Puis on met à zéro la fin des vacances.
+          std::vector<uint16_t> regs_fin;
+          regs_fin.reserve(2);
+          regs_fin.push_back((uint16_t) 0);
+          regs_fin.push_back((uint16_t) 0);
+          id(modbus_telecommande_async).write_multiple_registers(31010, regs_fin);
+          // On met à jour le registre correspondant ainsi que le datetime sans provoquer de lecture sur le modbus.
+          id(registre_31010_telecommande).publish_state("00000000");
+          id(copy_register_state_into_datetime).execute("registre_31010_telecommande", "vacances_fin");
+          // Finalement, on désactive les vacances.
+          id(vacances).publish_state(false);
+    turn_off_action:
+      - lambda: |-
+          // On met à zéro le début des vacances.
+          std::vector<uint16_t> regs_debut;
+          regs_debut.reserve(2);
+          regs_debut.push_back((uint16_t) 0);
+          regs_debut.push_back((uint16_t) 0);
+          id(modbus_telecommande_async).write_multiple_registers(31008, regs_debut);
+          // On met à jour le registre correspondant ainsi que le datetime sans provoquer de lecture sur le modbus.
+          id(registre_31008_telecommande).publish_state("00000000");
+          id(copy_register_state_into_datetime).execute("registre_31008_telecommande", "vacances_debut");
+          // Puis on met à zéro la fin des vacances.
+          std::vector<uint16_t> regs_fin;
+          regs_fin.reserve(2);
+          regs_fin.push_back((uint16_t) 0);
+          regs_fin.push_back((uint16_t) 0);
+          id(modbus_telecommande_async).write_multiple_registers(31010, regs_fin);
+          // On met à jour le registre correspondant ainsi que le datetime.
+          id(registre_31010_telecommande).publish_state("00000000");
+          id(copy_register_state_into_datetime).execute("registre_31010_telecommande", "vacances_fin");
+          // Finalement, on désactive les vacances.
+          id(vacances).publish_state(false);
 
 output:
+  # Registre 31017
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande_lent
-    id: reset_conso
+    modbus_controller_id: modbus_telecommande_steady
+    id: output_reset_consomation
     register_type: holding
     address: 31017
     use_write_multiple: true
     value_type: U_WORD
     write_lambda: |-
-      payload.clear();
-      payload.push_back(0x1);
-      return 0;  // valeur interne, peu importe
+      return 0x1;
 
 button:
   - platform: template
     id: reset_consommation
     name: "Reset consommation"
-    icon: mdi:file-restore-outline
+    icon: mdi:history
     entity_category: config
     on_press:
       - output.turn_on:
-          id: reset_conso
+          id: output_reset_consomation
+  - id: !extend mettre_a_jour
+    on_press:
+      - lambda: |-
+          id(modbus_user_steady).update();
+          id(modbus_telecommande_steady).update();
+          id(publish_datetime_into_modbus).execute("vacances_debut", "registre_31008_telecommande");
+          id(publish_datetime_into_modbus).execute("vacances_fin", "registre_31010_telecommande");

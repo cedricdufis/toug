@@ -1,23 +1,23 @@
-script:
-  - id: update_mode_ecs
-    then:
-      - lambda: |-
-          uint16_t value = (uint16_t) id(registre_9_telecommande).state;
-          uint8_t ecs = (value & 0xFF00) >> 8;
-          std::string mode_str;
-          switch (ecs) {
-            case 0: mode_str = "Off"; break;
-            case 1: mode_str = "On"; break;
-            case 2: mode_str = "Boost"; break;
-            default: mode_str = "Unknown"; break;
-          }
-          id(mode_ecs).publish_state(mode_str);
-          ESP_LOGD("Mode ECS télécommande", "Publish mode ECS %s", mode_str.c_str());
+#script:
+#  - id: update_mode_ecs
+#    then:
+#      - lambda: |-
+#          uint16_t value = (uint16_t) id(registre_0x0010_user).get_state();
+#          uint8_t ecs = (value & 0xFF00) >> 8;
+#          std::string mode_str;
+#          switch (ecs) {
+#            case 0: mode_str = "Off"; break;
+#            case 1: mode_str = "On"; break;
+#            case 2: mode_str = "Boost"; break;
+#            default: mode_str = "Unknown"; break;
+#          }
+#          id(mode_ecs).publish_state(mode_str);
+#          ESP_LOGD("Mode ECS télécommande", "Publish mode ECS %s", mode_str.c_str());
 
 binary_sensor:
   # Registre 20272
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
+    modbus_controller_id: modbus_telecommande_fast
     id: ecs_tout_electrique
     name: "ECS tout électrique"
     icon: mdi:resistor
@@ -27,10 +27,11 @@ binary_sensor:
 sensor:
   # Registre 106
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
+    modbus_controller_id: modbus_telecommande_fast
     id: echangeur_eau_chaude
     name: "Échangeur eau chaude"
     icon: mdi:gauge
+    entity_category: diagnostic
     device_class: pressure
     state_class: measurement
     register_type: holding
@@ -42,7 +43,7 @@ sensor:
       - multiply: 0.01
   # Registre 111
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
+    modbus_controller_id: modbus_telecommande_fast
     id: sonde_ecs_haut
     name: "Sonde ECS haut"
     icon: mdi:coolant-temperature
@@ -57,7 +58,7 @@ sensor:
       - multiply: 0.01
   # Registre 112
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
+    modbus_controller_id: modbus_telecommande_fast
     id: sonde_ecs_bas
     name: "Sonde ECS bas"
     icon: mdi:coolant-temperature
@@ -72,10 +73,11 @@ sensor:
       - multiply: 0.01
   # Registre 113
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
+    modbus_controller_id: modbus_telecommande_fast
     id: ecs_ligne_liquide_th4
     name: "ECS ligne liquide Th4"
     icon: mdi:thermometer
+    entity_category: diagnostic
     device_class: temperature
     state_class: measurement
     register_type: holding
@@ -87,7 +89,7 @@ sensor:
       - multiply: 0.01
   # Registre 6080
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
+    modbus_controller_id: modbus_telecommande_fast
     id: pourcentage_ecs
     name: "Pourcentage ECS"
     icon: mdi:water-boiler
@@ -100,7 +102,7 @@ sensor:
     accuracy_decimals: 0
   # Registre 21672
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande_lent
+    modbus_controller_id: modbus_telecommande_veryslow
     id: conso_eau_chaude
     name: "Conso eau chaude"
     icon: mdi:lightning-bolt
@@ -112,7 +114,7 @@ sensor:
     unit_of_measurement: "kWh"
   # Registre 21674
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande_lent
+    modbus_controller_id: modbus_telecommande_veryslow
     id: conso_eau_chaude_appoint
     name: "Conso eau chaude appoint"
     icon: mdi:lightning-bolt
@@ -124,7 +126,7 @@ sensor:
     unit_of_measurement: "kWh"
   # Registre 21682
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande_lent
+    modbus_controller_id: modbus_telecommande_veryslow
     id: cout_eau_chaude
     name: "Coût eau chaude"
     icon: mdi:cash
@@ -139,77 +141,77 @@ sensor:
       - multiply: 0.001
 
 number:
-  - id: !extend registre_9_telecommande
-    on_value:
-      - lambda: |-
-          id(update_mode_ecs).execute();
-          id(update_mode_air).execute();
-  # Registre 31002
-  - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
-    id: consigne_ecs
-    name: "Consigne ECS"
-    icon: mdi:thermostat
-    device_class: temperature
-    register_type: holding
-    address: 31002
-    value_type: S_WORD
-    use_write_multiple: true
-    step: 0.1
-    min_value: 7
-    max_value: 61
-    unit_of_measurement: "°C"
-    multiply: 100
+#  - id: !extend registre_9_telecommande
+#    on_value:
+#      - lambda: |-
+#          id(update_mode_ecs).execute();
+#          id(update_mode_air).execute();
+#  # Registre 31002
+#  - platform: modbus_controller
+#    modbus_controller_id: modbus_telecommande_fast
+#    id: consigne_ecs
+#    name: "Consigne ECS"
+#    icon: mdi:thermostat
+#    device_class: temperature
+#    register_type: holding
+#    address: 31002
+#    value_type: S_WORD
+#    use_write_multiple: true
+#    step: 0.1
+#    min_value: 7
+#    max_value: 61
+#    unit_of_measurement: "°C"
+#    multiply: 100
   # Registre 31007
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
-    id: definir_composition_foyer
-    name: "Definir composition foyer"
+    modbus_controller_id: modbus_telecommande_steady
+    id: composition_foyer
+    name: "Composition foyer"
     icon: mdi:account-group
     entity_category: config
+    mode: box
     register_type: holding
     address: 31007
     value_type: U_WORD
     use_write_multiple: true
-    step: 1
     min_value: 2
     max_value: 5
     lambda: return x + 2; 
-    write_lambda: return x - 2;  
+    write_lambda: return x - 2;
 
 select:
-  - platform: template
-    id: mode_ecs
-    name: "Mode ECS"
-    icon: mdi:water-boiler
-    options:
-      - "Off"
-      - "On"
-      - "Boost"
-    #LECTURE (lambda) : Lit l'état du capteur Mode ECS (MSB).
-    lambda: |-
-        id(update_mode_ecs).execute();
-        return std::string(id(mode_ecs).current_option());
-    #ÉCRITURE (set_action) : Combine le LSB du reg_9 et la nouvelle valeur MSB.
-    set_action:
-      lambda: |-
-        uint16_t new_ecs_mode;
-        if (x == "Off") { new_ecs_mode = 0; }
-        else if (x == "On") { new_ecs_mode = 1; }
-        else if (x == "Boost") { new_ecs_mode = 2; }
-        else { return; } // Arrêt si valeur non reconnue
-        // 1. Récupérer la valeur 16-bit actuelle et isoler le Mode Air (LSB)
-        uint16_t current_reg = (uint16_t)id(registre_9_telecommande).state;
-        uint16_t air_mode_lsb = current_reg & 0x00FF; 
-        // 2. Assemblage : [Nouveau ECS (MSB)] | [Air (LSB)]
-        uint16_t new_ecs_mode_msb = new_ecs_mode << 8;
-        uint16_t new_value = new_ecs_mode_msb | air_mode_lsb;
-        // 3. Écrire la nouvelle valeur complète dans le registre 9
-        auto call = id(registre_9_telecommande).make_call();
-        call.set_value(new_value);
-        call.perform();
-        //Mise à jour de la valeur du select
-        id(update_mode_ecs).execute();
+#  - platform: template
+#    id: mode_ecs
+#    name: "Mode ECS"
+#    icon: mdi:water-boiler
+#    options:
+#      - "Off"
+#      - "On"
+#      - "Boost"
+#    #LECTURE (lambda) : Lit l'état du capteur Mode ECS (MSB).
+#    lambda: |-
+#        id(update_mode_ecs).execute();
+#        return std::string(id(mode_ecs).current_option());
+#    #ÉCRITURE (set_action) : Combine le LSB du reg_9 et la nouvelle valeur MSB.
+#    set_action:
+#      lambda: |-
+#        uint16_t new_ecs_mode;
+#        if (x == "Off") { new_ecs_mode = 0; }
+#        else if (x == "On") { new_ecs_mode = 1; }
+#        else if (x == "Boost") { new_ecs_mode = 2; }
+#        else { return; } // Arrêt si valeur non reconnue
+#        // 1. Récupérer la valeur 16-bit actuelle et isoler le Mode Air (LSB)
+#        uint16_t current_reg = (uint16_t)id(registre_9_telecommande).get_state();
+#        uint16_t air_mode_lsb = current_reg & 0x00FF; 
+#        // 2. Assemblage : [Nouveau ECS (MSB)] | [Air (LSB)]
+#        uint16_t new_ecs_mode_msb = new_ecs_mode << 8;
+#        uint16_t new_value = new_ecs_mode_msb | air_mode_lsb;
+#        // 3. Écrire la nouvelle valeur complète dans le registre 9
+#        auto call = id(registre_9_telecommande).make_call();
+#        call.set_value(new_value);
+#        call.perform();
+#        //Mise à jour de la valeur du select
+#        id(update_mode_ecs).execute();
   - id: !extend mode_test
     optionsmap:
       "Aucun": 0
@@ -226,22 +228,21 @@ select:
 output:
   # Registre 20279
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande
-    id: reset_anode
+    modbus_controller_id: modbus_telecommande_steady
+    id: output_reset_anode
     address: 20279
     register_type: holding
     value_type: U_WORD
     use_write_multiple: true
     write_lambda: |-
-      payload.clear();
-      payload.push_back(0x3);
-      return 0;  // valeur interne, peu importe
+      return 0x3;
 
 button:
   - platform: template
+    id: reset_anode
     name: "Reset Anode"
     icon: mdi:history
     entity_category: config
     on_press:
       - output.turn_on:
-          id: reset_anode
+          id: output_reset_anode
