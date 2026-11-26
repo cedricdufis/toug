@@ -9,7 +9,9 @@ esphome:
 uart:
   - id: U1
     tx_pin: GPIO17
-    rx_pin: GPIO05
+    rx_pin:
+      number: GPIO05
+      ignore_strapping_warning: true # Ignorer l'avertissement de strapping lors de l'utilisation du pin GPIO05
     baud_rate: 19200
     parity: EVEN
     stop_bits: 1
