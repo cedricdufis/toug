@@ -15,6 +15,7 @@
 platform: template
 id: sensor_uptime_timestamp
 name: "${name} Uptime"
+icon: mdi:timer-play-outline
 device_class: timestamp
 entity_category: diagnostic
 accuracy_decimals: 0

@@ -1,19 +1,19 @@
 substitutions:
   ## Personnalisation
 
-  # 1/ Définir le T.one connecté à la TOUG (T.One AIR  ou T.One AquaAIR)
-  TOne: #air ou aquaair
-
-  # 2/ Indiquer le nombre de thermostats
+  # 1/ Indiquer le nombre de thermostats
   nombre_thermostats: #nombre entre 1 et 9
-  
+
+  # 2/ Indiquer si on veut cacher le canal K1b
+  cacher_canal_k1b: true
+
   # 3/ (optionnel) Remplacer le nom et la description par défaut si besoin (décommenter)
   # name: Mon Nom Perso # (friendly_name)
   # description: Mettre ici la description de remplacement
 
   # 4/ (optionnel) Remplacer le nom des cannaux/bouches/thermostats (par exemple par pièce) (décommenter)
   # K1a: Pièce 1
-  # K1b: Pièce 1 bis # Normalement identique à K1a
+  # K1b: Pièce 1 bis # Normalement identique à K1a, à utiliser si non caché (false à l'étape numéro 3)
   # K2: Pièce 2
   # K3: Pièce 3
   # K4: Pièce 4
@@ -22,24 +22,20 @@ substitutions:
   # K7: Pièce 7
   # K8: Pièce 8
   # K9: Pièce 9
-  
-  # 5/ Indiquer si on veut cacher le canal K1b
-  cacher_canal_k1b: true
 
-  # 6/ Indiquer la version de la TOUG (voir PCB)
+  # 5/ Indiquer la version de la TOUG (voir PCB)
   version: #V1.0 (2025) ou V2.0 (2026)
 
-  # 7/ Indiquer si la TOUG possède le détecteur d'ouverture des bouches
+  # 6/ Indiquer si la TOUG possède le détecteur d'ouverture des bouches
   detecteur_ouverture_bouches: #true ou false
 
-  # 8/ Voir ci-dessous
-
-## Customization area
+  # 7/ Customization area
 ##### My customization - Start #####
 ##### My customization - End #####
 
+  # 8/ Selectionner la configuration ESPHome à utiliser (décommenter un seul "toug" dans la section packages ci-dessous ainsi que "debug" si besoin)
+
 ## Téléchargement de la configuration ESPHome
-## Choix et téléchargement de la configuration ESPHome
 packages:
   remote_package:
     url: https://github.com/cedricdufis/toug
@@ -53,4 +49,4 @@ packages:
       # - esphome/toug_aquaair_wifi.yaml          #T.One AquaAIR avec connexion wifi
       # - esphome/toug_aquaair_routeur_wifi.yaml  #T.One AquaAIR avec connexion ethernet et routeur solaire
       # - esphome/toug_aquaair_routeur_eth.yaml   #T.One AquaAIR avec connexion wifi et routeur solaire
-      # - esphome/devices/debug.yaml              #Pour aider au debug
+      # - esphome/devices/debug.yaml              #Pour aider au debug, ajoute des entités

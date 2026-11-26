@@ -55,7 +55,7 @@ envoie_prog:
   sequence:
   - variables:
       buffer_entity: '{{ ''input_text.prog'' ~ prog | lower ~ ''_buffer'' }}'
-      dataset_entity: '{{ ''sensor.aldes_rdc_progr_'' ~ prog | lower ~ ''_dataset''
+      dataset_entity: '{{ ''sensor.aquaair_progr_'' ~ prog | lower ~ ''_dataset''
         }}'
       buffer: '{{ states(buffer_entity) }}'
       dataset: '{{ states(dataset_entity) }}'
@@ -63,7 +63,7 @@ envoie_prog:
     - condition: template
       value_template: '{{ direction == ''ha_vers_esphome'' }}'
     then:
-    - action: esphome.aldes_rdc_change_prog
+    - action: esphome.toug_aquaair_write_program_schedule
       data:
         prog: '{{ prog }}'
         dataset: '{{ states(buffer_entity) }}'

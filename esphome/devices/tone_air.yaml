@@ -1,9 +1,3 @@
-esphome:
-  name: "toug-${TOne}"
-  comment: "${description}"
-  build_path: "./.build/toug-${TOne}/"
-  friendly_name : "${name}"
-
 packages:
   usb: !include usb.yaml
   modbus_air: !include modbus_air.yaml

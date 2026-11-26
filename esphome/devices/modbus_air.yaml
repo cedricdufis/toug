@@ -18,6 +18,7 @@ modbus:
   - id: modbus1
     uart_id: U1
 
+# Configuration des contrôleurs Modbus avec différents intervalles de polling.
 modbus_controller:
   - address: 0x0001
     id: modbus_user_steady
@@ -73,9 +74,11 @@ script:
           else if(datetimeRegister == "vacances_fin") {
             t = id(vacances_fin).state_as_esptime();
           }
-          // On vérifie que la date et l'heure ne sont pas nulles (1970-01-01 00:00:00)
-          if (t.year == 1970 && t.month == 1 && t.day_of_month == 1 && t.hour == 0 && t.minute == 0 && t.second == 0) {
+          // On vérifie que la date et l'heure ne sont pas nulles (1970-01-01 00:00:00 em heure locale)
+          if (t == ESPTime::from_epoch_local(0)) {
             ESP_LOGD("publish_datetime_into_modbus", "Null data %04u-%02u-%02u %02u:%02u:%02u found at for %s", t.year, t.month, t.day_of_month, t.hour, t.minute, t.second, datetimeRegister.c_str());
+            // On convertit la date et l'heure nulles en temps universel car le registre Modbus ne gère pas les fuseaux horaires.
+            t = ESPTime::from_epoch_utc(0);
             is_null = true;
           }
           // Validation de la variable ESPTime pour s'assurer que la date et l'heure sont correctes.
@@ -138,7 +141,7 @@ script:
               id(registre_31010_telecommande).publish_state(buffer);
               ESP_LOGD("publish_datetime_into_modbus", "Encoded %04u-%02u-%02u %02u:%02u:%02u → 0x%04x-%04x into %s", t.year, t.month, t.day_of_month, t.hour, t.minute, t.second, date_reg, time_reg, modbusRegister.c_str());
             }
-            // Code commenté car plus utilisé actuellement
+            // Code commenté car plus utilisé actuellement.
             //else if(modbusRegister == "registre_16_telecommande") {
             //  id(modbus_telecommande_async).write_multiple_registers(16, regs);
             //  id(registre_16_telecommande).publish_state(buffer);
@@ -171,7 +174,7 @@ script:
             ESP_LOGD("copy_register_state_into_datetime", "Null data %s found at for %s", FATdatetime_str.c_str(), modbusRegister.c_str());
             is_null = true;
           }
-          // On initialise les registres date et heure à zéro du fuseau horaire local.
+          // On initialise les registres date et heure à zéro du fuseau horaire local pour indiquer une valeur nulle.
           ESPTime t = ESPTime::from_epoch_local(0);
           uint16_t year = (uint16_t) t.year;
           uint8_t month = (uint8_t) t.month;
@@ -366,6 +369,9 @@ script:
                   break;
                 }
                 default: {
+                  call_modeair.set_option(std::string("Off"));
+                  call_modetest.set_option(std::string("Aucun"));
+                  break;
                 }
               }
             }
@@ -461,6 +467,7 @@ text_sensor:
     modbus_controller_id: modbus_user_steady
     id: id_ihm
     name: "ID IHM"
+    icon: mdi:identifier
     register_type: holding
     address: 0x000E
     response_size: 4
@@ -677,7 +684,7 @@ select:
     modbus_controller_id: modbus_user_fast
     id: etat_circuit_frigo
     name: "Etat du circuit frigo"
-    icon: mdi:air-conditioner
+    icon: mdi:valve
     entity_category: diagnostic
     address: 0x0064
     value_type: U_WORD
@@ -759,6 +766,17 @@ select:
             for (int index = 0; index < thermostats.size(); index++) {
               thermostats[index]->publish_state();
             }
+
+# Bouton pour mettre à jour les valeurs du contrôleur Modbus steady à la demande
+button:
+  - platform: template
+    id: mettre_a_jour
+    name: "Mettre à jour valeurs"
+    icon: mdi:refresh
+    entity_category: config
+    on_press:
+      - lambda: |-
+          id(modbus_user_steady).update();
 
 .thermostat_modele: &thermostat_modele
     platform: template
@@ -954,7 +972,7 @@ climate:
       then:
         - script.execute:
             id: update_set_mode_action
-            id_consigne: 9
+            id_consigne: 10
             x_arg: (int) x
     supported_presets:
       - "COMFORT"
@@ -1060,14 +1078,3 @@ climate:
             id: update_set_target_temperature_action
             id_consigne: 9
             x_arg: (int) x
-
-# Bouton pour mettre à jour les valeurs du contrôleur Modbus steady à la demande
-button:
-  - platform: template
-    id: mettre_a_jour
-    name: "Mettre à jour valeurs"
-    icon: mdi:refresh
-    entity_category: config
-    on_press:
-      - lambda: |-
-          id(modbus_user_steady).update();

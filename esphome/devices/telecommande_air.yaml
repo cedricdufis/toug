@@ -7,16 +7,21 @@ esphome:
       # Récupération des valeurs initiales du controlleur sans polling 30 secondes après la mise en route.
       - delay: 30s
       - lambda: |-
+          // On considère que une fois récupérés ces registres ne peuvent plus être modifiés dans le T-One.
           id(modbus_telecommande_steady).update();
           id(publish_datetime_into_modbus).execute("time_homeassistant", "registre_0x0010_user");
-          // On considère que une fois récupérés ces registres ne peuvent plus être modifiés.
+      # Attente supplémentaire pour s'assurer que les registres sont bien récupérés avant de copier leur état dans les entités datetime.
+      - delay: 60s
+      - lambda: |-
           id(copy_register_state_into_datetime).execute("registre_31008_telecommande", "vacances_debut");
           id(copy_register_state_into_datetime).execute("registre_31010_telecommande", "vacances_fin");
 
 uart:
   - id: U2
     tx_pin: GPIO14
-    rx_pin: GPIO15
+    rx_pin:
+      number: GPIO15
+      ignore_strapping_warning: true # Ignorer l'avertissement de strapping lors de l'utilisation du pin GPIO15
     baud_rate: 19200
     parity: EVEN
     stop_bits: 1
@@ -50,41 +55,38 @@ modbus_client:
     id: modbus_telecommande_async
     modbus_id: modbus2
 
+globals:
+  - id: last_test_index
+    type: std::string
+    restore_value: no
+    initial_value: ""
+
 api:
   actions:
-    - action: change_prog
+    - action: write_program_schedule
       variables:
         prog: string
         dataset: string
       then:
-        lambda: |-
-          // --- 1) Vérification du dataset ---
-          if (dataset.size() != 56) {
-            ESP_LOGE("change_prog", "Dataset invalide (56 hexa attendus, reçu %d)", dataset.size());
-            return;
-          }
-          // --- 2) Sélection de l’adresse en fonction du programme ---
-          uint16_t start_address = 0;
-          if (prog == "A" || prog == "a")      start_address = 31200;
-          else if (prog == "B" || prog == "b") start_address = 31214;
-          else if (prog == "C" || prog == "c") start_address = 31228;
-          else if (prog == "D" || prog == "d") start_address = 31242;
-          else {
-            ESP_LOGE("change_prog", "Programme invalide : %s (attendu A/B/C/D)", prog.c_str());
-            return;
-          }
-          // --- 3) Conversion HEX → registres 16 bits ---
-          std::vector<uint16_t> regs;
-          regs.reserve(14);
-          for (int i = 0; i < 14; i++) {
-            std::string b_high_str = dataset.substr(i*4,   2);
-            std::string b_low_str  = dataset.substr(i*4+2, 2);
-            uint16_t value = ((uint16_t) strtol(b_high_str.c_str(), NULL, 16) << 8) | (uint16_t) strtol(b_low_str.c_str(), NULL, 16);
-            regs.push_back(value);
-          }
-          // --- 4) Envoi de la commande Modbus ---
-          id(modbus_telecommande_async).write_multiple_registers(start_address, regs);
-          ESP_LOGI("change_prog", "Programme %s mis à jour (%d registres à partir de %u)", prog.c_str(), regs.size(), start_address);
+        - lambda: id(write_program_schedule).execute(prog, dataset);
+    - action: read_program_schedule
+      variables:
+        prog: string
+      then:
+        - if:
+            condition:
+              lambda: 'return (prog == "A" || prog == "a" || prog == "B" || prog == "b" || prog == "C" || prog == "c" || prog == "D" || prog == "d");'
+            then:
+              - api.respond:
+                  data: !lambda |-
+                    if (prog == "A" || prog == "a")      root["value"] = id(proga).get_state();
+                    else if (prog == "B" || prog == "b") root["value"] = id(progb).get_state();
+                    else if (prog == "C" || prog == "c") root["value"] = id(progc).get_state();
+                    else if (prog == "D" || prog == "d") root["value"] = id(progd).get_state();
+            else:
+              - api.respond:
+                  success: false
+                  error_message: "Programme invalide : doit être A, B, C ou D"
 
 script:
 #  - id: update_mode_air
@@ -266,7 +268,7 @@ script:
           };
           std::string out = "";
           std::string raw = "";
-          if (prog == "a") raw = id(proga).get_state();
+          if (prog == "a")      raw = id(proga).get_state();
           else if (prog == "b") raw = id(progb).get_state();
           else if (prog == "c") raw = id(progc).get_state();
           else if (prog == "d") raw = id(progd).get_state();
@@ -299,24 +301,57 @@ script:
               if (j < 6) out += "\n";
             }
           }
-          if (prog == "a"){
-            id(proga_text).publish_state(out);
+          if (prog == "a") id(proga_text).publish_state(out);
+          if (prog == "b") id(progb_text).publish_state(out);
+          if (prog == "c") id(progc_text).publish_state(out);
+          if (prog == "d") id(progd_text).publish_state(out);
+  - id: write_program_schedule
+    mode: parallel
+    parameters:
+      prog: string
+      dataset: string
+    then:
+      - lambda: |-
+          bool is_valid = true;
+          // --- 1) Vérification du dataset ---
+          if (dataset.size() != 56) {
+            ESP_LOGE("change_program_schedule", "Dataset invalide (56 hexa attendus, reçu %d)", dataset.size());
+            is_valid = false;
           }
-          else if (prog == "b"){
-            id(progb_text).publish_state(out);
+          // --- 2) Sélection et validation de l’adresse en fonction du programme ---
+          uint16_t start_address = 0;
+          if (prog == "A" || prog == "a")      start_address = 31200;
+          else if (prog == "B" || prog == "b") start_address = 31214;
+          else if (prog == "C" || prog == "c") start_address = 31228;
+          else if (prog == "D" || prog == "d") start_address = 31242;
+          else {
+            ESP_LOGE("change_program_schedule", "Programme invalide : %s (attendu A/B/C/D)", prog.c_str());
+            is_valid = false;
           }
-          else if (prog == "c"){
-            id(progc_text).publish_state(out);
+          // --- 3) Conversion HEX → registres 16 bits dans le cas où tout est valide ---
+          if (is_valid) {
+            // Déclaration du vecteur pour le modbus
+            std::vector<uint16_t> regs;
+            regs.reserve(14);
+            // Déclaration du buffer pour le l'entité d'ESPHome
+            char buffer[57]; // 57 hex chars + null terminator
+            for (int i = 0; i < 14; i++) {
+              std::string b_high_str = dataset.substr(i*4,   2);
+              std::string b_low_str  = dataset.substr(i*4+2, 2);
+              uint16_t value = ((uint16_t) strtol(b_high_str.c_str(), NULL, 16) << 8) | (uint16_t) strtol(b_low_str.c_str(), NULL, 16);
+              // Ajout pour le modbus
+              regs.push_back(value);
+              // Ajout pour l'entité ESPHome
+              sprintf(&buffer[i * 4], "%04X", value);
+            }
+            // --- 4) Envoi de la commande Modbus et mets à jour l'entité ESPHome ---
+            id(modbus_telecommande_async).write_multiple_registers(start_address, regs);
+            if (start_address == 31200)      id(proga).publish_state(buffer);
+            else if (start_address == 31214) id(progb).publish_state(buffer);
+            else if (start_address == 31228) id(progc).publish_state(buffer);
+            else if (start_address == 31242) id(progd).publish_state(buffer);
+            ESP_LOGI("change_program_schedule", "Programme %s mis à jour (%d registres à partir de %u)", prog.c_str(), regs.size(), start_address);
           }
-          else if (prog == "d"){
-            id(progd_text).publish_state(out);
-          }
-
-globals:
-  - id: last_test_index
-    type: std::string
-    restore_value: no
-    initial_value: ""
 
 datetime:
   - platform: template
@@ -500,7 +535,7 @@ text_sensor:
     modbus_controller_id: modbus_telecommande_fast
     id: defauts
     name: "Défauts"
-    icon: mdi:clipboard-alert-outline
+    icon: mdi:alert-octagon
     entity_category: diagnostic
     register_type: holding
     address: 20162
@@ -568,8 +603,7 @@ text_sensor:
   - platform: modbus_controller
     modbus_controller_id: modbus_telecommande_steady
     id: proga
-    # name: "Progr. A dataset"
-    internal: true
+    name: "Progr. A dataset"
     icon: mdi:data-matrix
     entity_category: diagnostic
     register_type: holding
@@ -580,8 +614,7 @@ text_sensor:
   - platform: modbus_controller
     modbus_controller_id: modbus_telecommande_steady
     id: progb
-    # name: "Progr. B dataset"
-    internal: true
+    name: "Progr. B dataset"
     icon: mdi:data-matrix
     entity_category: diagnostic
     register_type: holding
@@ -592,8 +625,7 @@ text_sensor:
   - platform: modbus_controller
     modbus_controller_id: modbus_telecommande_steady
     id: progc
-    # name: "Progr. C dataset"
-    internal: true
+    name: "Progr. C dataset"
     icon: mdi:data-matrix
     entity_category: diagnostic
     register_type: holding
@@ -604,8 +636,7 @@ text_sensor:
   - platform: modbus_controller
     modbus_controller_id: modbus_telecommande_steady
     id: progd
-    # name: "Progr. D dataset"
-    internal: true
+    name: "Progr. D dataset"
     icon: mdi:data-matrix
     entity_category: diagnostic
     register_type: holding
@@ -786,7 +817,7 @@ sensor:
     modbus_controller_id: modbus_telecommande_fast
     id: position_detendeur_eev
     name: "Position détendeur EEV"
-    icon: mdi:valve-open
+    icon: mdi:valve
     entity_category: diagnostic
     state_class: measurement
     register_type: holding
@@ -1167,8 +1198,8 @@ number:
   # Registre 8
   - platform: modbus_controller
     modbus_controller_id: modbus_telecommande_fast
-    name: "Consigne compresseur"
     id: consigne_compresseur
+    name: "Consigne compresseur"
     icon: mdi:sine-wave
     entity_category: config
     mode: box
@@ -1179,7 +1210,7 @@ number:
     unit_of_measurement: "Hz"
     step: 0.1
     min_value: 0 #->10
-    max_value: 83
+    max_value: 110 # Je vois presque 110 à fond alors que c'était limité à 83 auparavant
     multiply: 10
     write_lambda: |-
       // ici x = valeur demandée (en Hz, avant multiplicateur)
@@ -1491,7 +1522,7 @@ switch:
     id: vacances
     name: "Vacances"
     icon: mdi:beach
-    restore_mode: ALWAYS_OFF
+    restore_mode: DISABLED
     lambda: |-
       // Regarde si la configuration correspond au mode vacances
       uint32_t t_deb = (uint32_t) strtol(id(registre_31008_telecommande).get_state().c_str(), NULL, 16);
@@ -1532,7 +1563,7 @@ switch:
     id: hors_gel
     name: "Hors-gel"
     icon: mdi:snowflake
-    restore_mode: ALWAYS_OFF
+    restore_mode: DISABLED
     lambda: |-
       // Regarde si la configuration correspond au mode hors-gel
       uint32_t t_deb = (uint32_t) strtol(id(registre_31008_telecommande).get_state().c_str(), NULL, 16);

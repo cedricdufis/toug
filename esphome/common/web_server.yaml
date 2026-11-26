@@ -17,4 +17,5 @@ web_server:
   auth:
     username: "${web_server_username}"
     password: "${web_server_password}"
+    type: digest
   version: 3
