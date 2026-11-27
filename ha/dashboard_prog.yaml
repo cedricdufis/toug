@@ -12,7 +12,7 @@
             icon: mdi:home-clock
           - type: tile
             entity: input_select.programmation_horaire
-            name: Sélection du programme
+            name: "Sélection du programme"
             show_entity_picture: false
             hide_state: true
             vertical: false
@@ -26,7 +26,7 @@
             cards:
               - type: tile
                 entity: sensor.aquaair_version_logiciel_regulateur
-                name: Confort
+                name: "Confort"
                 icon: mdi:rectangle
                 color: orange
                 hide_state: true
@@ -36,7 +36,7 @@
                 features_position: bottom
               - type: tile
                 entity: sensor.aquaair_version_logiciel_regulateur
-                name: Eco
+                name: "Eco"
                 icon: mdi:rectangle-outline
                 color: disabled
                 show_entity_picture: false
@@ -61,7 +61,7 @@
             cards:
               - type: tile
                 entity: sensor.aquaair_version_logiciel_regulateur
-                name: Confort
+                name: "Confort"
                 icon: mdi:rectangle
                 color: light-blue
                 hide_state: true
@@ -71,7 +71,7 @@
                 features_position: bottom
               - type: tile
                 entity: sensor.aquaair_version_logiciel_regulateur
-                name: Eco
+                name: "Off"
                 icon: mdi:rectangle-outline
                 color: disabled
                 show_entity_picture: false
@@ -5377,7 +5377,7 @@
           - show_name: true
             show_icon: true
             type: button
-            name: Envoyer
+            name: "Envoyer"
             icon: mdi:send-clock
             tap_action:
               action: perform-action
@@ -5396,6 +5396,7 @@
           - show_name: true
             show_icon: true
             type: button
+            name: "Synchroniser"
             icon: mdi:calendar-sync
             tap_action:
               action: perform-action
@@ -5411,12 +5412,11 @@
               - condition: state
                 entity: sensor.proga_synchro
                 state: dataset
-            name: Synchroniser
             show_state: false
           - show_name: true
             show_icon: true
             type: button
-            name: Tout remplir
+            name: "Tout remplir"
             icon: mdi:calendar-month
             tap_action:
               action: perform-action
@@ -5435,7 +5435,7 @@
           - show_name: true
             show_icon: true
             type: button
-            name: Tout effacer
+            name: "Tout effacer"
             icon: mdi:calendar-blank
             tap_action:
               action: perform-action
@@ -5454,6 +5454,7 @@
           - show_name: true
             show_icon: true
             type: button
+            name: "Annuler"
             icon: mdi:calendar-remove
             tap_action:
               action: perform-action
@@ -5469,11 +5470,10 @@
               - condition: state
                 entity: sensor.proga_synchro
                 state: buffer
-            name: Annuler
           - show_name: true
             show_icon: true
             type: button
-            name: Mise à jour...
+            name: "Mise à jour..."
             icon: mdi:timer-sand
             grid_options:
               columns: 6
@@ -10772,7 +10772,7 @@
           - show_name: true
             show_icon: true
             type: button
-            name: Envoyer
+            name: "Envoyer"
             icon: mdi:send-clock
             tap_action:
               action: perform-action
@@ -10791,6 +10791,7 @@
           - show_name: true
             show_icon: true
             type: button
+            name: "Synchroniser"
             icon: mdi:calendar-sync
             tap_action:
               action: perform-action
@@ -10806,12 +10807,11 @@
               - condition: state
                 entity: sensor.progb_synchro
                 state: dataset
-            name: Synchroniser
             show_state: false
           - show_name: true
             show_icon: true
             type: button
-            name: Tout remplir
+            name: "Tout remplir"
             icon: mdi:calendar-month
             tap_action:
               action: perform-action
@@ -10830,7 +10830,7 @@
           - show_name: true
             show_icon: true
             type: button
-            name: Tout effacer
+            name: "Tout effacer"
             icon: mdi:calendar-blank
             tap_action:
               action: perform-action
@@ -10849,6 +10849,7 @@
           - show_name: true
             show_icon: true
             type: button
+            name: "Annuler"
             icon: mdi:calendar-remove
             tap_action:
               action: perform-action
@@ -10864,11 +10865,10 @@
               - condition: state
                 entity: sensor.progb_synchro
                 state: buffer
-            name: Annuler
           - show_name: true
             show_icon: true
             type: button
-            name: Mise à jour...
+            name: "Mise à jour..."
             icon: mdi:timer-sand
             grid_options:
               columns: 6
@@ -16167,7 +16167,7 @@
           - show_name: true
             show_icon: true
             type: button
-            name: Envoyer
+            name: "Envoyer"
             icon: mdi:send-clock
             tap_action:
               action: perform-action
@@ -16186,6 +16186,7 @@
           - show_name: true
             show_icon: true
             type: button
+            name: "Synchroniser"
             icon: mdi:calendar-sync
             tap_action:
               action: perform-action
@@ -16201,12 +16202,11 @@
               - condition: state
                 entity: sensor.progc_synchro
                 state: dataset
-            name: Synchroniser
             show_state: false
           - show_name: true
             show_icon: true
             type: button
-            name: Tout remplir
+            name: "Tout remplir"
             icon: mdi:calendar-month
             tap_action:
               action: perform-action
@@ -16225,7 +16225,7 @@
           - show_name: true
             show_icon: true
             type: button
-            name: Tout effacer
+            name: "Tout effacer"
             icon: mdi:calendar-blank
             tap_action:
               action: perform-action
@@ -16244,6 +16244,7 @@
           - show_name: true
             show_icon: true
             type: button
+            name: "Annuler"
             icon: mdi:calendar-remove
             tap_action:
               action: perform-action
@@ -16259,11 +16260,10 @@
               - condition: state
                 entity: sensor.progc_synchro
                 state: buffer
-            name: Annuler
           - show_name: true
             show_icon: true
             type: button
-            name: Mise à jour...
+            name: "Mise à jour..."
             icon: mdi:timer-sand
             grid_options:
               columns: 6
@@ -21562,7 +21562,7 @@
           - show_name: true
             show_icon: true
             type: button
-            name: Envoyer
+            name: "Envoyer"
             icon: mdi:send-clock
             tap_action:
               action: perform-action
@@ -21581,6 +21581,7 @@
           - show_name: true
             show_icon: true
             type: button
+            name: "Synchroniser"
             icon: mdi:calendar-sync
             tap_action:
               action: perform-action
@@ -21596,12 +21597,11 @@
               - condition: state
                 entity: sensor.progd_synchro
                 state: dataset
-            name: Synchroniser
             show_state: false
           - show_name: true
             show_icon: true
             type: button
-            name: Tout remplir
+            name: "Tout remplir"
             icon: mdi:calendar-month
             tap_action:
               action: perform-action
@@ -21620,7 +21620,7 @@
           - show_name: true
             show_icon: true
             type: button
-            name: Tout effacer
+            name: "Tout effacer"
             icon: mdi:calendar-blank
             tap_action:
               action: perform-action
@@ -21639,6 +21639,7 @@
           - show_name: true
             show_icon: true
             type: button
+            name: "Annuler"
             icon: mdi:calendar-remove
             tap_action:
               action: perform-action
@@ -21654,11 +21655,10 @@
               - condition: state
                 entity: sensor.progd_synchro
                 state: buffer
-            name: Annuler
           - show_name: true
             show_icon: true
             type: button
-            name: Mise à jour...
+            name: "Mise à jour..."
             icon: mdi:timer-sand
             grid_options:
               columns: 6

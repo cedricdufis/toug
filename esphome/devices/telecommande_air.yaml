@@ -532,7 +532,7 @@ text_sensor:
       return std::string("Unknown");
   # Registre 20162
   - platform: modbus_controller
-    modbus_controller_id: modbus_telecommande_fast
+    modbus_controller_id: modbus_telecommande_slow
     id: defauts
     name: "Défauts"
     icon: mdi:alert-octagon

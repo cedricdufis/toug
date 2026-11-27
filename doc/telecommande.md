@@ -84,13 +84,10 @@ Ces registres fournissent des informations sur l'état actuel, les mesures de so
 | 20047-20048   | 0x4E4F-0x4E50 | Temps ventilateur ON                  | Lecture          | 3600 s    | s     | -                | 32 bits | Temps total de fonctionnement du ventilateur.                                                                                 |
 | 20049-20050   | 0x4E51-0x4E52 | Temps compresseur ON                  | Lecture          | 3600 s    | s     | -                | 32 bits | Temps total de fonctionnement du compresseur.                                                                                 |
 | 20063         | 0x4E5F        | État Filtre                           | Lecture          | 3600 s    | -     | -                | 16 bits | 0-2900: Bon, 2901-4394: Moyen, >4394: Mauvais.                                                                                |
-| 20162         | 0x4EBE        | Défauts #1 (Bitmask)                  | Lecture          | 20 s      | -     | -                | 16 BOOL | 1 booléen par défaut (voir [correspondances](#registres-de-défauts)).                                                         |
-| 20163         | 0x4EBF        | Défauts #2 (Bitmask)                  | Lecture          | 20 s      | -     | -                | 16 BOOL | 1 booléen par défaut (voir [correspondances](#registres-de-défauts)).                                                         |
-| 20164         | 0x4EC0        | Défauts #3 (Bitmask)                  | Lecture          | 20 s      | -     | -                | 16 BOOL | 1 booléen par défaut (voir [correspondances](#registres-de-défauts)).                                                         |
-| 20165         | 0x4EC1        | Défauts #4 (Bitmask)                  | Lecture          | 20 s      | -     | -                | 16 BOOL | 1 booléen par défaut (voir [correspondances](#registres-de-défauts)).                                                         |
-| 20272         | 0x4F20        | ECS tout électrique                   | Lecture          | 20 s      | -     | -                | BOOL    | État du mode ECS tout électrique.                                                                                             |
-| 20279         | 0x4F27        | LED Bleue Télécommande                | Lecture/Écriture | 3600 s    | -     | -                | BOOL    | 0: OFF, 1: ON.                                                                                                                |
-| 20279         | 0x4F27        | Commande de Reset Anode               | Lecture/Écriture | Démarrage | -     | -                | 16 bits | Écrire 0x0003, le registre 20279 doit être écrit avec la valeur 3 (0x0003) pour déclencher la réinitialisation de l'anode.    |
+| 20162-20165   | 0x4EC2        | Défauts (Bitmask)                     | Lecture          | 60 s      | -     | -                | 64 BOOL | 1 booléen par défaut (voir [correspondances](#registres-de-défauts)).                                                         |
+| 20272         | 0x4F30        | ECS tout électrique                   | Lecture          | 20 s      | -     | -                | BOOL    | État du mode ECS tout électrique.                                                                                             |
+| 20279         | 0x4F37        | LED Bleue Télécommande                | Lecture/Écriture | 3600 s    | -     | -                | BOOL    | 0: OFF, 1: ON.                                                                                                                |
+| 20279         | 0x4F37        | Commande de Reset Anode               | Lecture/Écriture | Démarrage | -     | -                | 16 bits | Écrire 0x0003, le registre 20279 doit être écrit avec la valeur 3 (0x0003) pour déclencher la réinitialisation de l'anode.    |
 | 21000         | 0x5220        | Identifiant du test                   | Lecture/Écriture | 20 s      | -     | -                | 8 bits  | Voir le tableau ci-dessous.                                                                                                   |
 | 21001         | 0x5221        | Démarrage/Arret du test               | Lecture/Écriture | Démarrage | -     | -                | 8 bits  | 0 : lancer,  32753 : arrêt                                                                                                    |
 | 21011         | 0x5213        | Consigne ventilateur UI test          | Lecture/Écriture | 20 s      | RPM   | Valeur / 10      | 16 bits | Vitesse cible du ventilateur [150-750].                                                                                       |
@@ -218,10 +215,10 @@ Ces registres utilisent des masques de bits pour définir les plages horaires ac
 
 Il est possible de définir la date et l'heure du T.one
 
-| Adresse (Dec) | Adresse (Hex) | Description                                   | Format     |
-|---------------|---------------|-----------------------------------------------|------------|
-| 16            | 0x0010        | Date                                          |16 bits     |
-| 17            | 0x0011        | Heure                                         |16 bits     |
+| Adresse (Dec) | Adresse (Hex) | Description | Format |
+|---------------|---------------|-------------|--------|
+| 16            | 0x0010        | Date        |16 bits |
+| 17            | 0x0011        | Heure       |16 bits |
 
 #### Décodage Registre 16 - Date (16 bits)
 
@@ -275,10 +272,10 @@ Ces registres contiennent des masques de bits où chaque bit actif correspond à
 
 | Adresse (Dec) | Adresse (Hex) | Description      | Format | Notes                    |
 |---------------|---------------|------------------|--------|--------------------------|
-| 20162         | 0x4EBE        | Défauts #1       | 16 BOOL| Bit 0-15 → codes défauts |
-| 20163         | 0x4EBF        | Défauts #2       | 16 BOOL| Bit 0-15 → codes défauts |
-| 20164         | 0x4EC0        | Défauts #3       | 16 BOOL| Bit 0-15 → codes défauts |
-| 20165         | 0x4EC1        | Défauts #4       | 16 BOOL| Bit 0-15 → codes défauts |
+| 20162         | 0x4EC2        | Défauts #1       | 16 BOOL| Bit 0-15 → codes défauts |
+| 20163         | 0x4EC3        | Défauts #2       | 16 BOOL| Bit 0-15 → codes défauts |
+| 20164         | 0x4EC4        | Défauts #3       | 16 BOOL| Bit 0-15 → codes défauts |
+| 20165         | 0x4EC5        | Défauts #4       | 16 BOOL| Bit 0-15 → codes défauts |
 
 #### Codes défaut
 

@@ -9,6 +9,9 @@ esp32:
   board: wt32-eth01
   framework:
     type: esp-idf
+    advanced:
+      flash_chip: generic
+      sram1_as_iram: true
 
 packages:
   wifi: !include ../components/wifi.yaml

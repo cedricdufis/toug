@@ -11,5 +11,5 @@ substitutions:
 ota:
   - platform: esphome  # Your existing OTA method
     id: ota_esphome
-    password: "${ota_password}"
+    encryption:
   - platform: web_server  # Add this for web-based OTA uploads
