@@ -13,8 +13,8 @@ esphome:
       # Attente supplémentaire pour s'assurer que les registres sont bien récupérés avant de copier leur état dans les entités datetime.
       - delay: 60s
       - lambda: |-
-          id(copy_register_state_into_datetime).execute("registre_31008_telecommande", "vacances_debut");
-          id(copy_register_state_into_datetime).execute("registre_31010_telecommande", "vacances_fin");
+          id(copy_entity_state_into_datetime).execute("registre_31008_telecommande", "vacances_debut");
+          id(copy_entity_state_into_datetime).execute("registre_31010_telecommande", "vacances_fin");
 
 uart:
   - id: U2
@@ -212,14 +212,14 @@ script:
             lambda: |- # Bouche ouverte & Mode Air & Test Clim ou Chauffage
               return 
                 (int) id(canal_k1a).get_state()  && 
-                id(etat_circuit_frigo).current_option() == "Air";
+                id(etat_circuit_frigo).get_state() == "Air";
           timeout: 300s
       - if:
           condition:
             lambda: |-
               return 
                 (int) id(canal_k1a).get_state()  &&
-                id(etat_circuit_frigo).current_option() == "Air" &&
+                id(etat_circuit_frigo).get_state() == "Air" &&
                 (((std::string) id(mode_test).current_option() == "Chauffage") || ((std::string) id(mode_test).current_option() == "Clim"));
           then: 
             - wait_until:
@@ -546,14 +546,12 @@ text_sensor:
       // data[item->offset + 0] = MSB de 20162
       // data[item->offset + 1] = LSB de 20162
       auto base = item->offset;
-
       uint16_t regs[4];
       for (int i = 0; i < 4; i++) {
         uint8_t msb = data[base + i*2];
         uint8_t lsb = data[base + i*2 + 1];
         regs[i] = (msb << 8) | lsb;
       }
-
       // Tables des codes d'erreurs (bit 0 → bit 15)
       const char* table[4][16] = {
         {"25","30","31","64","B0","00","20","20","2D","2D","00","25","32","64","00","30"}, // 20162
@@ -561,9 +559,7 @@ text_sensor:
         {"2A","2B","2C","2D","2E","30","31","32","34","2F","2E","30","31","32","7D","F0"}, // 20164
         {"75","05","06","76","08","16","20","21","22","23","24","25","26","27","28","29"}  // 20165
       };
-
       std::string out = "";
-
       // Décodage des bits
       for (int r = 0; r < 4; r++) {
         for (int bit = 0; bit < 16; bit++) {
@@ -576,7 +572,6 @@ text_sensor:
           }
         }
       }
-
       if (out.empty()) return std::string("Aucun");
       return out;
   # Registre 31008 interne
@@ -1440,43 +1435,39 @@ select:
               if (id(last_test_index) == "Aéraulique") {
                 auto thermostats = std::vector{id(thermostat_global), id(thermostat_k1a), id(thermostat_k1b), id(thermostat_k2), id(thermostat_k3), id(thermostat_k4), id(thermostat_k5), id(thermostat_k6), id(thermostat_k7), id(thermostat_k8), id(thermostat_k9)};
                 thermostats.resize(${nombre_thermostats} + 2);
-                for (int i = 0; i < thermostats.size(); i++) {
-                  thermostats[i]->make_call();
-                }
-                for (int i = 0; i < thermostats.size(); i++) {
-                  thermostats[i]->action = climate::CLIMATE_ACTION_OFF;
-                  thermostats[i]->set_mode(climate::CLIMATE_MODE_OFF);
-                }
-                thermostats[0]->set_preset(climate::CLIMATE_PRESET_NONE);
-                for (int i = 0; i < thermostats.size(); i++) {
-                  thermostats[i]->publish_state();
+                // On "éteint" les thermostats.
+                for (int index = 0; index < thermostats.size(); index++) {
+                  thermostats[index]->action  = climate::CLIMATE_ACTION_OFF;
+                  thermostats[index]->set_mode(climate::CLIMATE_MODE_OFF);
+                  // On change le preset que du thermostat général.
+                  if (index == 0) thermostats[index]->set_preset(climate::CLIMATE_PRESET_NONE);
+                  // On publie avec publish_state ce qui applique les changements à l'entité sans déclancher les actions.
+                  thermostats[index]->publish_state();
                 }
               }
-              // 3. Traiter l'activation d'un test
+              // 3. Traiter l'activation d'un test.
               if (x != "Aucun") {
                 id(auto_stop_test).execute();
-                // Exécuter la consigne pour Chauffage ou Clim si nécessaire
+                // Exécuter la consigne pour Chauffage ou Clim si nécessaire.
                 if (x == "Chauffage" || x == "Clim") {
                   id(consigne_test).execute();
                 }
-                // Traiter l'activation du mode aéraulique/ventilation
+                // Traiter l'activation du mode aéraulique/ventilation.
                 else if (x == "Aéraulique") {
                   auto thermostats = std::vector{id(thermostat_global), id(thermostat_k1a), id(thermostat_k1b), id(thermostat_k2), id(thermostat_k3), id(thermostat_k4), id(thermostat_k5), id(thermostat_k6), id(thermostat_k7), id(thermostat_k8), id(thermostat_k9)};
                   thermostats.resize(${nombre_thermostats} + 2);
-                  for (int i = 0; i < thermostats.size(); i++) {
-                    thermostats[i]->make_call();
-                  }
-                  for (int i = 0; i < thermostats.size(); i++) {
-                    thermostats[i]->action = climate::CLIMATE_ACTION_FAN;
-                    thermostats[i]->set_mode(climate::CLIMATE_MODE_FAN_ONLY);
-                  }
-                  thermostats[0]->set_preset(climate::CLIMATE_PRESET_COMFORT);
-                  for (int i = 0; i < thermostats.size(); i++) {
-                    thermostats[i]->publish_state();
+                  // On met les thermostats en mode ventilation pour simuler le mode ventilation du thermostat.
+                  for (int index = 0; index < thermostats.size(); index++) {
+                    thermostats[index]->action  = climate::CLIMATE_ACTION_FAN;
+                    thermostats[index]->set_mode(climate::CLIMATE_MODE_FAN_ONLY);
+                    // On change le preset que du thermostat général.
+                    if (index == 0) thermostats[index]->set_preset(climate::CLIMATE_PRESET_COMFORT);
+                    // On publie avec publish_state ce qui applique les changements à l'entité sans déclancher les actions.
+                    thermostats[index]->publish_state();
                   }
                 }
               }
-              // 4. Traiter la désactivation des tests en général
+              // 4. Traiter la désactivation des tests en général.
               else if (x == "Aucun") {
                 auto call = id(registre_21001).make_call();
                 call.set_value(32753);
@@ -1547,7 +1538,7 @@ switch:
           id(modbus_telecommande_async).write_multiple_registers(31008, regs_debut);
           // On met à jour le registre correspondant ainsi que le datetime sans provoquer de lecture sur le modbus
           id(registre_31008_telecommande).publish_state("00000000");
-          id(copy_register_state_into_datetime).execute("registre_31008_telecommande", "vacances_debut");
+          id(copy_entity_state_into_datetime).execute("registre_31008_telecommande", "vacances_debut");
           // Puis on met à zéro la fin des vacances
           std::vector<uint16_t> regs_fin;
           regs_fin.reserve(2);
@@ -1556,7 +1547,7 @@ switch:
           id(modbus_telecommande_async).write_multiple_registers(31010, regs_fin);
           // On met à jour le registre correspondant ainsi que le datetime sans provoquer de lecture sur le modbus
           id(registre_31010_telecommande).publish_state("00000000");
-          id(copy_register_state_into_datetime).execute("registre_31010_telecommande", "vacances_fin");
+          id(copy_entity_state_into_datetime).execute("registre_31010_telecommande", "vacances_fin");
           // Finalement, on désactive le hors-gel
           id(hors_gel).publish_state(false);
   - platform: template
@@ -1588,7 +1579,7 @@ switch:
           id(modbus_telecommande_async).write_multiple_registers(31008, regs_debut);
           // On met à jour le registre correspondant ainsi que le datetime sans provoquer de lecture sur le modbus.
           id(registre_31008_telecommande).publish_state(now_str);
-          id(copy_register_state_into_datetime).execute("registre_31008_telecommande", "vacances_debut");
+          id(copy_entity_state_into_datetime).execute("registre_31008_telecommande", "vacances_debut");
           // Puis on met à zéro la fin des vacances.
           std::vector<uint16_t> regs_fin;
           regs_fin.reserve(2);
@@ -1597,7 +1588,7 @@ switch:
           id(modbus_telecommande_async).write_multiple_registers(31010, regs_fin);
           // On met à jour le registre correspondant ainsi que le datetime sans provoquer de lecture sur le modbus.
           id(registre_31010_telecommande).publish_state("00000000");
-          id(copy_register_state_into_datetime).execute("registre_31010_telecommande", "vacances_fin");
+          id(copy_entity_state_into_datetime).execute("registre_31010_telecommande", "vacances_fin");
           // Finalement, on désactive les vacances.
           id(vacances).publish_state(false);
     turn_off_action:
@@ -1610,7 +1601,7 @@ switch:
           id(modbus_telecommande_async).write_multiple_registers(31008, regs_debut);
           // On met à jour le registre correspondant ainsi que le datetime sans provoquer de lecture sur le modbus.
           id(registre_31008_telecommande).publish_state("00000000");
-          id(copy_register_state_into_datetime).execute("registre_31008_telecommande", "vacances_debut");
+          id(copy_entity_state_into_datetime).execute("registre_31008_telecommande", "vacances_debut");
           // Puis on met à zéro la fin des vacances.
           std::vector<uint16_t> regs_fin;
           regs_fin.reserve(2);
@@ -1619,7 +1610,7 @@ switch:
           id(modbus_telecommande_async).write_multiple_registers(31010, regs_fin);
           // On met à jour le registre correspondant ainsi que le datetime.
           id(registre_31010_telecommande).publish_state("00000000");
-          id(copy_register_state_into_datetime).execute("registre_31010_telecommande", "vacances_fin");
+          id(copy_entity_state_into_datetime).execute("registre_31010_telecommande", "vacances_fin");
           // Finalement, on désactive les vacances.
           id(vacances).publish_state(false);
 

@@ -17,6 +17,7 @@ substitutions:
   fast: 20s
   slow: 60s
   veryslow: 1h
+  delayBeforePublish: 200ms
 
 binary_sensor:
   - platform: gpio

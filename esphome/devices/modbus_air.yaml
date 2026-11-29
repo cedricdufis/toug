@@ -1,7 +1,7 @@
 esphome:
   on_boot:
     - then:
-      # Récupération des valeurs initiales du controlleur sans polling 30 secondes après la mise en route
+      # Récupération des valeurs initiales du controlleur sans polling 30 secondes après la mise en route.
       - delay: 30s
       - lambda: |-
           id(modbus_user_steady).update();
@@ -11,7 +11,7 @@ uart:
     tx_pin: GPIO17
     rx_pin:
       number: GPIO05
-      ignore_strapping_warning: true # Ignorer l'avertissement de strapping lors de l'utilisation du pin GPIO05
+      ignore_strapping_warning: true # Ignorer l'avertissement de strapping lors de l'utilisation du pin GPIO05.
     baud_rate: 19200
     parity: EVEN
     stop_bits: 1
@@ -31,14 +31,14 @@ modbus_controller:
     update_interval: ${fast}
     modbus_id: modbus1
 
-# Configuration du client Modbus asynchrone pour envoyer des commandes Modbus sans utiliser le contrôleur principal
+# Configuration du client Modbus asynchrone pour envoyer des commandes Modbus sans utiliser le contrôleur principal.
 modbus_client:
   - address: 0x0001
     id: modbus_user_async
     modbus_id: modbus1
 
 interval:
-  # Intervalle pour simuler l'heure dans l'entité sans faire de conversion ni utilisation du modbus.
+  # Intervalle pour simuler l'heure dans l'entité sans faire de conversion ni utilisation intense du modbus.
   - interval: 10s
     then:
       - lambda: |-
@@ -48,7 +48,7 @@ interval:
           snprintf(buffer, sizeof(buffer), "%08lX", t_now);
           std::string t_now_str = buffer;
           id(registre_0x0010_user).publish_state(t_now_str);
-  # Intervalle pour la mise à jour périodique de la date/heure du Modbus depuis Home Assistant
+  # Intervalle pour la mise à jour périodique de la date/heure du registre du Modbus ainsi que de l'entité depuis Home Assistant.
   - interval: 5min
     then:
       - lambda: |-
@@ -62,11 +62,11 @@ script:
       modbusRegister: string
     then:
       - lambda: |-
-          // On initialise les registres date et heure à zéro du fuseau horaire local.
+          // On initialise les registres date et heure à zéro UTC (comme le ferait un datetime).
           ESPTime t = ESPTime::from_epoch_local(0);
           bool is_valid = true;
           bool is_null = false;
-          // On prend la valeur du registre datetime correspondant
+          // On prend la valeur du registre datetime correspondant suivant l'origine de l'appel.
           if(datetimeRegister == "time_homeassistant") {
             t = id(time_homeassistant).now();
           }
@@ -76,14 +76,14 @@ script:
           else if(datetimeRegister == "vacances_fin") {
             t = id(vacances_fin).state_as_esptime();
           }
-          // On vérifie que la date et l'heure ne sont pas nulles (1970-01-01 00:00:00 em heure locale)
+          // On vérifie que la date et l'heure ne sont pas nulles (1970-01-01 00:00:00 en heure locale).
           if (t == ESPTime::from_epoch_local(0)) {
             ESP_LOGD("publish_datetime_into_modbus", "Null data %04u-%02u-%02u %02u:%02u:%02u found at for %s", t.year, t.month, t.day_of_month, t.hour, t.minute, t.second, datetimeRegister.c_str());
-            // On convertit la date et l'heure nulles en temps universel car le registre Modbus ne gère pas les fuseaux horaires.
+            // On convertit la date et l'heure nulles en UTC au cas où, le registre Modbus ne gère pas les fuseaux horaires donc on veut un 0 absolu.
             t = ESPTime::from_epoch_utc(0);
             is_null = true;
           }
-          // Validation de la variable ESPTime pour s'assurer que la date et l'heure sont correctes.
+          // Validation de la variable ESPTime pour s'assurer que la date et l'heure sont valides pour le T-One.
           if (!is_null) {
             if (t.year < 2016) {
               ESP_LOGE("publish_datetime_into_modbus", "Year %04u from %s is before minimum (2016)", t.year, datetimeRegister.c_str());
@@ -120,7 +120,7 @@ script:
               // Note: Secondes stockées par pas de 2 secondes (0-29 représentant 0-58s).
               time_reg = (t.hour << 11) | (t.minute << 5) | (t.second >> 1);
             }
-            // Écriture dans le périphérique Modbus en asynchrone ainsi que dans l'entité correspondante.
+            // Préparation des variables pour l'écriture dans le registre Modbus et l'entité.
             std::vector<uint16_t> regs;
             regs.reserve(2);
             regs.push_back((uint16_t) date_reg);
@@ -128,6 +128,7 @@ script:
             uint32_t combined_value = (static_cast<uint32_t>(regs[0]) << 16) | regs[1];
             char buffer[9]; // 8 hex chars + null terminator
             snprintf(buffer, sizeof(buffer), "%08lX", combined_value);
+            // Écriture dans le registre Modbus, en asynchrone, ainsi que dans l'entité correspondante.
             if(modbusRegister == "registre_0x0010_user") {
               id(modbus_user_async).write_multiple_registers(0x0010, regs);
               id(registre_0x0010_user).publish_state(buffer);
@@ -150,19 +151,19 @@ script:
             //  ESP_LOGD("publish_datetime_into_modbus", "Encoded %04u-%02u-%02u %02u:%02u:%02u → 0x%04x-%04x into %s", t.year, t.month, t.day_of_month, t.hour, t.minute, t.second, date_reg, time_reg, modbusRegister.c_str());
             //}
           }
-  - id: copy_register_state_into_datetime
+  - id: copy_entity_state_into_datetime
     mode: parallel
     parameters:
       modbusRegister: string
       datetimeRegister: string
     then:
       - lambda: |-
-          // Initialisation des variables.
+          // Initialisation des variables à 0.
           uint32_t FATdatetime = 0;
           std::string FATdatetime_str = "";
           bool is_null = false;
           bool is_valid = true;
-          // Lecture de la valeur du registre Modbus correspondant.
+          // Lecture de la valeur dans les entités correspondantes.
           if(modbusRegister == "registre_31008_telecommande") {
             FATdatetime_str = id(registre_31008_telecommande).get_state();
             FATdatetime = (uint32_t) strtol(FATdatetime_str.c_str(), NULL, 16);
@@ -171,12 +172,12 @@ script:
             FATdatetime_str = id(registre_31010_telecommande).get_state();
             FATdatetime = (uint32_t) strtol(FATdatetime_str.c_str(), NULL, 16);
           }
-          // Validation de la présence de données (n'importe qu'elle valeur inférieure à 2162688 est antérieure à 1980)
+          // Validation de la présence de données (n'importe qu'elle valeur inférieure à 2162688 est antérieure à 1980 donc impossible en format FAT datetime).
           if (FATdatetime <= 2162688 || std::isnan(FATdatetime)) {
-            ESP_LOGD("copy_register_state_into_datetime", "Null data %s found at for %s", FATdatetime_str.c_str(), modbusRegister.c_str());
+            ESP_LOGD("copy_entity_state_into_datetime", "Null data %s found at for %s", FATdatetime_str.c_str(), modbusRegister.c_str());
             is_null = true;
           }
-          // On initialise les registres date et heure à zéro du fuseau horaire local pour indiquer une valeur nulle.
+          // On initialise les date et heure à zéro du fuseau horaire local pour indiquer une valeur nulle dans le datetime.
           ESPTime t = ESPTime::from_epoch_local(0);
           uint16_t year = (uint16_t) t.year;
           uint8_t month = (uint8_t) t.month;
@@ -184,52 +185,52 @@ script:
           uint8_t hour = (uint8_t) t.hour;
           uint8_t minute = (uint8_t) t.minute;
           uint8_t second = (uint8_t) t.second;
-          // Si la valeur n'est pas nulle, on décode et on valide les registres date et heure.
+          // Si la valeur n'est pas nulle, on décode et on valide les date et heure.
           if (!is_null) {
             uint16_t date_reg = FATdatetime >> 16;
             uint16_t time_reg = FATdatetime & 0xFFFF;
-            // Décodage
+            // Décodage.
             year = 1980 + ((date_reg >> 9) & 0x7F);
             month = (date_reg >> 5) & 0x0F;
             day = date_reg & 0x1F;
             hour = (time_reg >> 11) & 0x1F;
             minute = (time_reg >> 5) & 0x3F;
             second = (time_reg & 0x1F) << 1;
-            // Validation de la variable ESPTime
+            // Validation de la variable extraite du FAT datetime.
             if (year < 2016) {
-              ESP_LOGE("copy_register_state_into_datetime", "Year %04u from %s is before minimum (2016)", year, FATdatetime_str.c_str());
+              ESP_LOGE("copy_entity_state_into_datetime", "Year %04u from %s is before minimum (2016)", year, FATdatetime_str.c_str());
               is_valid = false;
             }
             if (year > 2100) {
-              ESP_LOGE("copy_register_state_into_datetime", "Year %04u from %s exceeds maximum (2100)", year, FATdatetime_str.c_str());
+              ESP_LOGE("copy_entity_state_into_datetime", "Year %04u from %s exceeds maximum (2100)", year, FATdatetime_str.c_str());
               is_valid = false;
             }
             if (month < 1 || month > 12) {
-              ESP_LOGE("copy_register_state_into_datetime", "Month %02u from %s is out of range (1-12)", month, FATdatetime_str.c_str());
+              ESP_LOGE("copy_entity_state_into_datetime", "Month %02u from %s is out of range (1-12)", month, FATdatetime_str.c_str());
               is_valid = false;
             }
             if (day < 1 || day > 31) {
-              ESP_LOGE("copy_register_state_into_datetime", "Day %02u from %s is out of range (1-31)", day, FATdatetime_str.c_str());
+              ESP_LOGE("copy_entity_state_into_datetime", "Day %02u from %s is out of range (1-31)", day, FATdatetime_str.c_str());
               is_valid = false;
             }
             if (hour > 23 || minute > 59 || second > 59) {
-              ESP_LOGE("copy_register_state_into_datetime", "Invalid time: %02u:%02u:%02u from %s", hour, minute, second, FATdatetime_str.c_str());
+              ESP_LOGE("copy_entity_state_into_datetime", "Invalid time: %02u:%02u:%02u from %s", hour, minute, second, FATdatetime_str.c_str());
               is_valid = false;
             }
           }
-          // Mise à jour du registre datetime correspondant si la date et l'heure sont valides
+          // Mise à jour de l'entité datetime correspondant si la date et l'heure sont valides.
           if(is_valid) {
             if(datetimeRegister == "vacances_debut") {
               auto call_vacances_debut = id(vacances_debut).make_call();
               call_vacances_debut.set_datetime(year, month, day, hour, minute, second);
               call_vacances_debut.perform();
-              ESP_LOGD("copy_register_state_into_datetime", "Decoded: %04u-%02u-%02u %02u:%02u:%02u from 0x%s into %s", year, month, day, hour, minute, second, FATdatetime_str.c_str(), datetimeRegister.c_str());
+              ESP_LOGD("copy_entity_state_into_datetime", "Decoded: %04u-%02u-%02u %02u:%02u:%02u from 0x%s into %s", year, month, day, hour, minute, second, FATdatetime_str.c_str(), datetimeRegister.c_str());
             }
             else if(datetimeRegister == "vacances_fin") {
               auto call_vacances_fin = id(vacances_fin).make_call();
               call_vacances_fin.set_datetime(year, month, day, hour, minute, second);
               call_vacances_fin.perform();
-              ESP_LOGD("copy_register_state_into_datetime", "Decoded: %04u-%02u-%02u %02u:%02u:%02u from 0x%s into %s", year, month, day, hour, minute, second, FATdatetime_str.c_str(), datetimeRegister.c_str());
+              ESP_LOGD("copy_entity_state_into_datetime", "Decoded: %04u-%02u-%02u %02u:%02u:%02u from 0x%s into %s", year, month, day, hour, minute, second, FATdatetime_str.c_str(), datetimeRegister.c_str());
             }
           }
   - id: update_set_mode_action
@@ -239,150 +240,155 @@ script:
       x_arg: int
     then:
       - lambda: |-
-            auto call_modeair = id(mode_air).make_call();
-            auto call_modetest = id(mode_test).make_call();
-            if (x_arg == climate::CLIMATE_MODE_HEAT) {  
-              call_modeair.set_option(std::string("Confort Chauffage"));
-              call_modetest.set_option(std::string("Aucun"));
-            }
-            else if (x_arg == climate::CLIMATE_MODE_COOL) {
-              call_modeair.set_option(std::string("Confort Clim"));
-              call_modetest.set_option(std::string("Aucun"));
-            }
-            else if (x_arg == climate::CLIMATE_MODE_FAN_ONLY) {
-              call_modeair.set_option(std::string("Off"));
-              call_modetest.set_option(std::string("Aéraulique"));
-            }
-            else if (x_arg == climate::CLIMATE_MODE_OFF) {
-              switch (id_consigne) {
-                case 0: {
-                  auto call_temp_k1a = id(consigne_k1a).make_call();
-                  if (id(thermostat_global).mode == climate::CLIMATE_MODE_COOL) {
-                    call_temp_k1a.number_to_max();
-                  }
-                  else {
-                    call_temp_k1a.number_to_min();
-                  }
-                  call_temp_k1a.perform();
-                  break;
+          // Déclaration des appels aux entités mode_air et mode_test.
+          auto call_modeair = id(mode_air).make_call();
+          auto call_modetest = id(mode_test).make_call();
+          // Mise à jour des options des entités mode_air et mode_test en fonction de l'argument x_arg (climate mode).
+          if (x_arg == climate::CLIMATE_MODE_HEAT) {
+            call_modeair.set_option(std::string("Confort Chauffage"));
+            call_modetest.set_option(std::string("Aucun"));
+          }
+          else if (x_arg == climate::CLIMATE_MODE_COOL) {
+            call_modeair.set_option(std::string("Confort Clim"));
+            call_modetest.set_option(std::string("Aucun"));
+          }
+          else if (x_arg == climate::CLIMATE_MODE_FAN_ONLY) {
+            call_modeair.set_option(std::string("Off"));
+            call_modetest.set_option(std::string("Aéraulique"));
+          }
+          // Cas spécial pour le mode OFF de chaque thermostat indépendant : ajustement des consignes individuelles (case de 0 à 9) en ajustant la valeur des consignes respectives (min pour éteindre le chauffage, max pour éteindre la clim).
+          // Dans le cas du thermostat général, on ne modifie aucune consigne, on change le mode air et mode test à off.
+          else if (x_arg == climate::CLIMATE_MODE_OFF) {
+            switch (id_consigne) {
+              case 0: {
+                auto call_temp_k1a = id(consigne_k1a).make_call();
+                if (id(thermostat_global).mode == climate::CLIMATE_MODE_COOL) {
+                  call_temp_k1a.number_to_max();
                 }
-                case 1: {
-                  auto call_temp_k1b = id(consigne_k1b).make_call();
-                  if (id(thermostat_global).mode == climate::CLIMATE_MODE_COOL) {
-                    call_temp_k1b.number_to_max();
-                  }
-                  else {
-                    call_temp_k1b.number_to_min();
-                  }
-                  call_temp_k1b.perform();
-                  break;
+                else {
+                  call_temp_k1a.number_to_min();
                 }
-                case 2: {
-                  auto call_temp_k2 = id(consigne_k2).make_call();
-                  if (id(thermostat_global).mode == climate::CLIMATE_MODE_COOL) {
-                    call_temp_k2.number_to_max();
-                  }
-                  else {
-                    call_temp_k2.number_to_min();
-                  }
-                  call_temp_k2.perform();
-                  break;
+                call_temp_k1a.perform();
+                break;
+              }
+              case 1: {
+                auto call_temp_k1b = id(consigne_k1b).make_call();
+                if (id(thermostat_global).mode == climate::CLIMATE_MODE_COOL) {
+                  call_temp_k1b.number_to_max();
                 }
-                case 3: {
-                  auto call_temp_k3 = id(consigne_k3).make_call();
-                  if (id(thermostat_global).mode == climate::CLIMATE_MODE_COOL) {
-                    call_temp_k3.number_to_max();
-                  }
-                  else {
-                    call_temp_k3.number_to_min();
-                  }
-                  call_temp_k3.perform();
-                  break;
+                else {
+                  call_temp_k1b.number_to_min();
                 }
-                case 4: {
-                  auto call_temp_k4 = id(consigne_k4).make_call();
-                  if (id(thermostat_global).mode == climate::CLIMATE_MODE_COOL) {
-                    call_temp_k4.number_to_max();
-                  }
-                  else {
-                    call_temp_k4.number_to_min();
-                  }
-                  call_temp_k4.perform();
-                  break;
+                call_temp_k1b.perform();
+                break;
+              }
+              case 2: {
+                auto call_temp_k2 = id(consigne_k2).make_call();
+                if (id(thermostat_global).mode == climate::CLIMATE_MODE_COOL) {
+                  call_temp_k2.number_to_max();
                 }
-                case 5: {
-                  auto call_temp_k5 = id(consigne_k5).make_call();
-                  if (id(thermostat_global).mode == climate::CLIMATE_MODE_COOL) {
-                    call_temp_k5.number_to_max();
-                  }
-                  else {
-                    call_temp_k5.number_to_min();
-                  }
-                  call_temp_k5.perform();
-                  break;
+                else {
+                  call_temp_k2.number_to_min();
                 }
-                case 6: {
-                  auto call_temp_k6 = id(consigne_k6).make_call();
-                  if (id(thermostat_global).mode == climate::CLIMATE_MODE_COOL) {
-                    call_temp_k6.number_to_max();
-                  }
-                  else {
-                    call_temp_k6.number_to_min();
-                  }
-                  call_temp_k6.perform();
-                  break;
+                call_temp_k2.perform();
+                break;
+              }
+              case 3: {
+                auto call_temp_k3 = id(consigne_k3).make_call();
+                if (id(thermostat_global).mode == climate::CLIMATE_MODE_COOL) {
+                  call_temp_k3.number_to_max();
                 }
-                case 7: {
-                  auto call_temp_k7 = id(consigne_k7).make_call();
-                  if (id(thermostat_global).mode == climate::CLIMATE_MODE_COOL) {
-                    call_temp_k7.number_to_max();
-                  }
-                  else {
-                    call_temp_k7.number_to_min();
-                  }
-                  call_temp_k7.perform();
-                  break;
+                else {
+                  call_temp_k3.number_to_min();
                 }
-                case 8: {
-                  auto call_temp_k8 = id(consigne_k8).make_call();
-                  if (id(thermostat_global).mode == climate::CLIMATE_MODE_COOL) {
-                    call_temp_k8.number_to_max();
-                  }
-                  else {
-                    call_temp_k8.number_to_min();
-                  }
-                  call_temp_k8.perform();
-                  break;
+                call_temp_k3.perform();
+                break;
+              }
+              case 4: {
+                auto call_temp_k4 = id(consigne_k4).make_call();
+                if (id(thermostat_global).mode == climate::CLIMATE_MODE_COOL) {
+                  call_temp_k4.number_to_max();
                 }
-                case 9: {
-                  auto call_temp_k9 = id(consigne_k9).make_call();
-                  if (id(thermostat_global).mode == climate::CLIMATE_MODE_COOL) {
-                    call_temp_k9.number_to_max();
-                  }
-                  else {
-                    call_temp_k9.number_to_min();
-                  }
-                  call_temp_k9.perform();
-                  break;
+                else {
+                  call_temp_k4.number_to_min();
                 }
-                case 10: {
-                  call_modeair.set_option(std::string("Off"));
-                  call_modetest.set_option(std::string("Aucun"));
-                  break;
+                call_temp_k4.perform();
+                break;
+              }
+              case 5: {
+                auto call_temp_k5 = id(consigne_k5).make_call();
+                if (id(thermostat_global).mode == climate::CLIMATE_MODE_COOL) {
+                  call_temp_k5.number_to_max();
                 }
-                default: {
-                  call_modeair.set_option(std::string("Off"));
-                  call_modetest.set_option(std::string("Aucun"));
-                  break;
+                else {
+                  call_temp_k5.number_to_min();
                 }
+                call_temp_k5.perform();
+                break;
+              }
+              case 6: {
+                auto call_temp_k6 = id(consigne_k6).make_call();
+                if (id(thermostat_global).mode == climate::CLIMATE_MODE_COOL) {
+                  call_temp_k6.number_to_max();
+                }
+                else {
+                  call_temp_k6.number_to_min();
+                }
+                call_temp_k6.perform();
+                break;
+              }
+              case 7: {
+                auto call_temp_k7 = id(consigne_k7).make_call();
+                if (id(thermostat_global).mode == climate::CLIMATE_MODE_COOL) {
+                  call_temp_k7.number_to_max();
+                }
+                else {
+                  call_temp_k7.number_to_min();
+                }
+                call_temp_k7.perform();
+                break;
+              }
+              case 8: {
+                auto call_temp_k8 = id(consigne_k8).make_call();
+                if (id(thermostat_global).mode == climate::CLIMATE_MODE_COOL) {
+                  call_temp_k8.number_to_max();
+                }
+                else {
+                  call_temp_k8.number_to_min();
+                }
+                call_temp_k8.perform();
+                break;
+              }
+              case 9: {
+                auto call_temp_k9 = id(consigne_k9).make_call();
+                if (id(thermostat_global).mode == climate::CLIMATE_MODE_COOL) {
+                  call_temp_k9.number_to_max();
+                }
+                else {
+                  call_temp_k9.number_to_min();
+                }
+                call_temp_k9.perform();
+                break;
+              }
+              case 10: {
+                call_modeair.set_option(std::string("Off"));
+                call_modetest.set_option(std::string("Aucun"));
+                break;
+              }
+              default: {
+                call_modeair.set_option(std::string("Off"));
+                call_modetest.set_option(std::string("Aucun"));
+                break;
               }
             }
-            else {
-              call_modeair.set_option(std::string("Off"));
-              call_modetest.set_option(std::string("Aucun"));
-            }
-            call_modeair.perform();
-            call_modetest.perform();
+          }
+          else {
+            call_modeair.set_option(std::string("Off"));
+            call_modetest.set_option(std::string("Aucun"));
+          }
+          // Exécution des appels pour mettre à jour les entités mode_air et mode_test après avoir ajusté les états.
+          call_modeair.perform();
+          call_modetest.perform();
   - id: update_set_target_temperature_action
     mode: parallel
     parameters:
@@ -390,14 +396,15 @@ script:
       x_arg: int
     then:
       - lambda: |-
+          // Évaluation du mode air actuel pour déterminer si le thermostat est en chauffage ou en climatisation.
           auto current_option = std::string(id(mode_air).current_option());
           bool is_heating = (current_option == "Confort Chauffage" || current_option == "Eco Chauffage" || current_option == "Prog A Chauffage" || current_option == "Prog B Chauffage");
           bool is_cooling = (current_option == "Confort Clim" || current_option == "Boost Clim" || current_option == "Prog C Clim" || current_option == "Prog D Clim");
           uint16_t temperature = (uint16_t) x_arg;
-          if (x_arg < 16 && is_heating) temperature = 16;
-          else if (x_arg > 24 && is_heating) temperature = 24;
+          // Ajustement de la température cible en fonction des limites de chauffage et de climatisation.
+          if (x_arg > 24 && is_heating) temperature = 24;
           else if (x_arg < 22 && is_cooling) temperature = 22;
-          else if (x_arg > 31 && is_cooling) temperature = 31;
+          // Mise à jour de la valeur dans la consigne correspondante en fonction de l'identifiant id_consigne.
           switch (id_consigne) {
             case 0: {
               auto call_temp_k1a = id(consigne_k1a).make_call();
@@ -484,6 +491,28 @@ text_sensor:
     address: 0x0010
     response_size: 4
     raw_encode: HEXBYTES
+  # Registre 0x0064
+  - platform: modbus_controller
+    modbus_controller_id: modbus_user_fast
+    id: etat_circuit_frigo
+    name: "Etat du circuit frigo"
+    icon: mdi:valve
+    entity_category: diagnostic
+    register_type: holding
+    address: 0x0064
+    raw_encode: HEXBYTES
+    lambda: |-
+      uint16_t value = modbus::helpers::word_from_hex_str(x, 0);
+      switch (value) {
+        case 0: return std::string("État initial");
+        case 1: return std::string("ECS");
+        case 2: return std::string("Air");
+        case 3: return std::string("Standby");
+        case 4: return std::string("Standby sécurité");
+        case 5: return std::string("En cours de modification");
+        default: return std::string("Unknown");
+      }
+      return x;
 
 sensor:
   # Registre 0x0001
@@ -496,7 +525,7 @@ sensor:
     register_type: holding
     address: 0x0001
     value_type: U_WORD
-    # Registre 0x0078
+  # Registre 0x0078 (identique à k1a)
   - platform: modbus_controller
     modbus_controller_id: modbus_user_fast
     id: temperature_piece_principale
@@ -512,6 +541,7 @@ sensor:
     filters:
       - multiply: 0.01
 
+# Modèle pour les consignes de température des canaux.
 .consigne_modele: &consigne_modele
     platform: modbus_controller
     modbus_controller_id: modbus_user_fast
@@ -530,9 +560,9 @@ number:
     id: consigne_k1a
     name: "Consigne ${K1a}"
     address: 0x0096
-    on_value: 
+    on_value:
       then:
-        - delay: 500ms
+        - delay: ${delayBeforePublish} # Attente pour s'assurer que la valeur est bien écrite avant de publier le changement dans le thermostat.
         - climate.template.publish:
             id: thermostat_k1a
             target_temperature: !lambda 'return (uint16_t) x;'
@@ -545,9 +575,9 @@ number:
     name: "Consigne ${K1b}"
     internal: ${cacher_canal_k1b}
     address: 0x0097
-    on_value: 
+    on_value:
       then:
-        - delay: 500ms
+        - delay: ${delayBeforePublish} # Attente pour s'assurer que la valeur est bien écrite avant de publier le changement dans le thermostat.
         - climate.template.publish:
             id: thermostat_k1b
             target_temperature: !lambda 'return (uint16_t) x;'
@@ -557,9 +587,9 @@ number:
     name: "Consigne ${K2}"
     internal: ${nombre_thermostats | int < 2}
     address: 0x0098
-    on_value: 
+    on_value:
       then:
-        - delay: 500ms
+        - delay: ${delayBeforePublish} # Attente pour s'assurer que la valeur est bien écrite avant de publier le changement dans le thermostat.
         - climate.template.publish:
             id: thermostat_k2
             target_temperature: !lambda 'return (uint16_t) x;'
@@ -569,9 +599,9 @@ number:
     name: "Consigne ${K3}"
     internal: ${nombre_thermostats | int < 3}
     address: 0x0099
-    on_value: 
+    on_value:
       then:
-        - delay: 500ms
+        - delay: ${delayBeforePublish} # Attente pour s'assurer que la valeur est bien écrite avant de publier le changement dans le thermostat.
         - climate.template.publish:
             id: thermostat_k3
             target_temperature: !lambda 'return (uint16_t) x;'
@@ -581,9 +611,9 @@ number:
     name: "Consigne ${K4}"
     internal: ${nombre_thermostats | int < 4}
     address: 0x009A
-    on_value: 
+    on_value:
       then:
-        - delay: 500ms
+        - delay: ${delayBeforePublish} # Attente pour s'assurer que la valeur est bien écrite avant de publier le changement dans le thermostat.
         - climate.template.publish:
             id: thermostat_k4
             target_temperature: !lambda 'return (uint16_t) x;'
@@ -593,9 +623,9 @@ number:
     name: "Consigne ${K5}"
     internal: ${nombre_thermostats | int < 5}
     address: 0x009B
-    on_value: 
+    on_value:
       then:
-        - delay: 500ms
+        - delay: ${delayBeforePublish} # Attente pour s'assurer que la valeur est bien écrite avant de publier le changement dans le thermostat.
         - climate.template.publish:
             id: thermostat_k5
             target_temperature: !lambda 'return (uint16_t) x;'
@@ -605,9 +635,9 @@ number:
     name: "Consigne ${K6}"
     internal: ${nombre_thermostats | int < 6}
     address: 0x009C
-    on_value: 
+    on_value:
       then:
-        - delay: 500ms
+        - delay: ${delayBeforePublish} # Attente pour s'assurer que la valeur est bien écrite avant de publier le changement dans le thermostat.
         - climate.template.publish:
             id: thermostat_k6
             target_temperature: !lambda 'return (uint16_t) x;'
@@ -617,9 +647,9 @@ number:
     name: "Consigne ${K7}"
     internal: ${nombre_thermostats | int < 7}
     address: 0x009D
-    on_value: 
+    on_value:
       then:
-        - delay: 500ms
+        - delay: ${delayBeforePublish} # Attente pour s'assurer que la valeur est bien écrite avant de publier le changement dans le thermostat.
         - climate.template.publish:
             id: thermostat_k7
             target_temperature: !lambda 'return (uint16_t) x;'
@@ -629,9 +659,9 @@ number:
     name: "Consigne ${K8}"
     internal: ${nombre_thermostats | int < 8}
     address: 0x009E
-    on_value: 
+    on_value:
       then:
-        - delay: 500ms
+        - delay: ${delayBeforePublish} # Attente pour s'assurer que la valeur est bien écrite avant de publier le changement dans le thermostat.
         - climate.template.publish:
             id: thermostat_k8
             target_temperature: !lambda 'return (uint16_t) x;'
@@ -641,9 +671,9 @@ number:
     name: "Consigne ${K9}"
     internal: ${nombre_thermostats | int < 9}
     address: 0x009F
-    on_value: 
+    on_value:
       then:
-        - delay: 500ms
+        - delay: ${delayBeforePublish} # Attente pour s'assurer que la valeur est bien écrite avant de publier le changement dans le thermostat.
         - climate.template.publish:
             id: thermostat_k9
             target_temperature: !lambda 'return (uint16_t) x;'
@@ -681,24 +711,6 @@ number:
     step: 0.001
 
 select:
-  # Registre 0x0064
-  - platform: modbus_controller
-    modbus_controller_id: modbus_user_fast
-    id: etat_circuit_frigo
-    name: "Etat du circuit frigo"
-    icon: mdi:valve
-    entity_category: diagnostic
-    address: 0x0064
-    value_type: U_WORD
-    use_write_multiple: true
-    optimistic: true
-    optionsmap:
-      "État initial": 0
-      "ECS": 1
-      "Air": 2
-      "Standby": 3
-      "Standby sécurité": 4
-      "En cours de modification": 5
   # Registre 0x007A
   - platform: modbus_controller
     modbus_controller_id: modbus_user_fast
@@ -722,54 +734,41 @@ select:
       "Ventilation": 9
     on_value:
       then:
+        - delay: ${delayBeforePublish} # Attente pour s'assurer que la valeur est bien écrite avant de publier le changement dans le thermostat.
         - lambda: |-
-            // 1. On crée le vecteur des thermostats pour y avoir accès ensuite
+            // 1. On crée le vecteur des thermostats pour avoir accès à toutes les entités.
             auto thermostats = std::vector{id(thermostat_global), id(thermostat_k1a), id(thermostat_k1b), id(thermostat_k2), id(thermostat_k3), id(thermostat_k4), id(thermostat_k5), id(thermostat_k6), id(thermostat_k7), id(thermostat_k8), id(thermostat_k9)};
             thermostats.resize(${nombre_thermostats} + 2);
-            for (int index = 0; index < thermostats.size(); index++) {
-              thermostats[index]->make_call();
-            }
-            // 2. On initialise les variables pour l'action, le mode et le preset
-            climate::ClimateAction action;
-            climate::ClimateMode mode;
+            // 2. On initialise les variables pour l'action, le mode et le preset des thermostats (tous sont identiques, il ne peut pas y en avoir un qui chauffe pendant que l'autre rafraîchit).
+            climate::ClimateAction action = climate::CLIMATE_ACTION_OFF;
+            climate::ClimateMode mode = climate::CLIMATE_MODE_OFF;
             climate::ClimatePreset preset = climate::CLIMATE_PRESET_NONE;
-            bool apply = true;
-            switch (i) {
-              // Cas particulier du mode test
-              case 0:
-                if (id(mode_test).current_option() != std::string("Aucun")) {
-                  apply = false;
-                }
-                else {
-                  action = climate::CLIMATE_ACTION_OFF;
-                  mode = climate::CLIMATE_MODE_OFF;
-                }
-                break;
-              // On définit les actions, modes et presets si le mode test est inactif
-              case 1: action = climate::CLIMATE_ACTION_HEATING; mode = climate::CLIMATE_MODE_HEAT; preset = climate::CLIMATE_PRESET_COMFORT; break;
-              case 2: action = climate::CLIMATE_ACTION_HEATING; mode = climate::CLIMATE_MODE_HEAT; preset = climate::CLIMATE_PRESET_ECO; break;
-              case 3: action = climate::CLIMATE_ACTION_HEATING; mode = climate::CLIMATE_MODE_HEAT; preset = climate::CLIMATE_PRESET_AWAY; break;
-              case 4: action = climate::CLIMATE_ACTION_HEATING; mode = climate::CLIMATE_MODE_HEAT; preset = climate::CLIMATE_PRESET_HOME; break;
-              case 5: action = climate::CLIMATE_ACTION_COOLING; mode = climate::CLIMATE_MODE_COOL; preset = climate::CLIMATE_PRESET_COMFORT; break;
-              case 6: action = climate::CLIMATE_ACTION_COOLING; mode = climate::CLIMATE_MODE_COOL; preset = climate::CLIMATE_PRESET_BOOST; break;
-              case 7: action = climate::CLIMATE_ACTION_COOLING; mode = climate::CLIMATE_MODE_COOL; preset = climate::CLIMATE_PRESET_AWAY; break;
-              case 8: action = climate::CLIMATE_ACTION_COOLING; mode = climate::CLIMATE_MODE_COOL; preset = climate::CLIMATE_PRESET_HOME; break;
-              case 9: action = climate::CLIMATE_ACTION_OFF; mode = climate::CLIMATE_MODE_OFF; break;
-              default: apply = false;
-            }
-            // 3. On applique les actions, modes et presets aux thermostats si nécessaire
-            if (apply) {
+            // On vérifie si le mode de test est "Aucun" puis on défini l'action, le mode et le preset des thermostats.
+            if (id(mode_test).current_option() == std::string("Aucun")) {
+              switch (i) {
+                case 0: action = climate::CLIMATE_ACTION_OFF;     mode = climate::CLIMATE_MODE_OFF; break;
+                case 1: action = climate::CLIMATE_ACTION_HEATING; mode = climate::CLIMATE_MODE_HEAT; preset = climate::CLIMATE_PRESET_COMFORT; break;
+                case 2: action = climate::CLIMATE_ACTION_HEATING; mode = climate::CLIMATE_MODE_HEAT; preset = climate::CLIMATE_PRESET_ECO; break;
+                case 3: action = climate::CLIMATE_ACTION_HEATING; mode = climate::CLIMATE_MODE_HEAT; preset = climate::CLIMATE_PRESET_AWAY; break;
+                case 4: action = climate::CLIMATE_ACTION_HEATING; mode = climate::CLIMATE_MODE_HEAT; preset = climate::CLIMATE_PRESET_HOME; break;
+                case 5: action = climate::CLIMATE_ACTION_COOLING; mode = climate::CLIMATE_MODE_COOL; preset = climate::CLIMATE_PRESET_COMFORT; break;
+                case 6: action = climate::CLIMATE_ACTION_COOLING; mode = climate::CLIMATE_MODE_COOL; preset = climate::CLIMATE_PRESET_BOOST; break;
+                case 7: action = climate::CLIMATE_ACTION_COOLING; mode = climate::CLIMATE_MODE_COOL; preset = climate::CLIMATE_PRESET_AWAY; break;
+                case 8: action = climate::CLIMATE_ACTION_COOLING; mode = climate::CLIMATE_MODE_COOL; preset = climate::CLIMATE_PRESET_HOME; break;
+                case 9: action = climate::CLIMATE_ACTION_OFF;     mode = climate::CLIMATE_MODE_OFF; break;
+              }
+              // Une fois définis, on applique les actions, le mode et le preset aux thermostats.
               for (int index = 0; index < thermostats.size(); index++) {
                 thermostats[index]->action = action;
                 thermostats[index]->set_mode(mode);
+                // On change le preset que du thermostat général.
+                if (index == 0) thermostats[index]->set_preset(preset);
+                // On publie avec publish_state ce qui applique les changements à l'entité sans déclancher les actions.
+                thermostats[index]->publish_state();
               }
-              thermostats[0]->set_preset(preset);
-            }
-            for (int index = 0; index < thermostats.size(); index++) {
-              thermostats[index]->publish_state();
             }
 
-# Bouton pour mettre à jour les valeurs du contrôleur Modbus steady à la demande
+# Bouton pour mettre à jour les valeurs du contrôleur Modbus steady à la demande.
 button:
   - platform: template
     id: mettre_a_jour
@@ -780,22 +779,24 @@ button:
       - lambda: |-
           id(modbus_user_steady).update();
 
+# Modèle de thermostat pour les différents canaux.
 .thermostat_modele: &thermostat_modele
     platform: template
     icon: mdi:home-thermometer
     visual:
-      min_temperature: 0
+      min_temperature: 16
       max_temperature: 31
       temperature_step:
         target_temperature: 1
         current_temperature: 0.1
+    optimistic: true
     supports_action: true
     supported_modes:
       - "OFF"
       - "HEAT"
       - "COOL"
       - "FAN_ONLY"
-    #current_humidity_template: "{{ states('sensor.aqara_temperature_et_humidite_thermostat_k2_humidity') }}" # Avec capteur additionnel
+
 climate:
   - <<: *thermostat_modele
     id: thermostat_k1a
