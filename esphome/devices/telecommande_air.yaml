@@ -9,7 +9,7 @@ esphome:
       - lambda: |-
           // On considère que une fois récupérés ces registres ne peuvent plus être modifiés dans le T-One.
           id(modbus_telecommande_steady).update();
-          id(publish_datetime_into_modbus).execute("time_homeassistant", "registre_0x0010_user");
+          id(publish_datetime_into_modbus_and_entity).execute("time_homeassistant", "registre_0x0010_user");
       # Attente supplémentaire pour s'assurer que les registres sont bien récupérés avant de copier leur état dans les entités datetime.
       - delay: 60s
       - lambda: |-
@@ -1211,9 +1211,9 @@ number:
       // ici x = valeur demandée (en Hz, avant multiplicateur)
       if (x > 0 && x < 10) {
         ESP_LOGW("modbus", "Valeur interdite (%f Hz). Forcée à 0 Hz.", x);
-        return 0;   // renvoit une valeur valide
+        return 0;  // renvoit une valeur valide
       }
-      return x*10;  // valeur acceptée
+      return x*10; // valeur acceptée
 #  # Registre 9 interne
 #  - platform: modbus_controller
 #    modbus_controller_id: modbus_telecommande_fast
@@ -1246,9 +1246,9 @@ number:
       // ici x = valeur demandée (en m³/h, avant multiplicateur)
       if (x > 0 && x < 100) {
         ESP_LOGW("modbus", "Valeur interdite (%f m³/h). Forcée à 0 m³/h.", x);
-        return 0;   // renvoit une valeur valide
+        return 0; // renvoit une valeur valide
       }
-      return x;  // valeur acceptée
+      return x;   // valeur acceptée
   # Registre 152
   - platform: modbus_controller
     modbus_controller_id: modbus_telecommande_fast
@@ -1313,9 +1313,9 @@ number:
       // ici x = valeur demandée (en Hz, avant multiplicateur)
       if (x > 0 && x < 150) {
         ESP_LOGW("modbus", "Valeur interdite (%f rpm). Forcée à 0 rpm.", x);
-        return 0;   // renvoit une valeur valide
+        return 0;  // renvoit une valeur valide
       }
-      return x*10;  // valeur acceptée
+      return x*10; // valeur acceptée
   # Registre 21013
   - platform: modbus_controller
     modbus_controller_id: modbus_telecommande_fast
@@ -1337,9 +1337,9 @@ number:
       // ici x = valeur demandée (en Hz, avant multiplicateur)
       if (x > 0 && x < 30) {
         ESP_LOGW("modbus", "Valeur interdite (%f Hz). Forcée à 0 Hz.", x);
-        return 0;   // renvoit une valeur valide
+        return 0;  // renvoit une valeur valide
       }
-      return x*10;  // valeur acceptée
+      return x*10; // valeur acceptée
   # Registre 31013
   - platform: modbus_controller
     modbus_controller_id: modbus_telecommande_steady
@@ -1427,11 +1427,11 @@ select:
     on_value:
       then:
         - lambda: |-
-            // Vérifie si le test choisi est différent du dernier test exécuté, arrête le timer, met à jour le dernier test choisi, relance le timer si nécessaire et exécute la consigne pour Chauffage ou Clim
+            // Vérifie si le test choisi est différent du dernier test exécuté, arrête le timer, met à jour le dernier test choisi, relance le timer si nécessaire et exécute la consigne pour Chauffage ou Clim.
             if (x != id(last_test_index)) {
-              // 1. Arrêter le timer automatique de test
+              // 1. Arrêter le timer automatique de test.
               id(auto_stop_test).stop();
-              // 2. Traiter la sortie du mode aéraulique/ventilation
+              // 2. Traiter la sortie du mode aéraulique/ventilation.
               if (id(last_test_index) == "Aéraulique") {
                 auto thermostats = std::vector{id(thermostat_global), id(thermostat_k1a), id(thermostat_k1b), id(thermostat_k2), id(thermostat_k3), id(thermostat_k4), id(thermostat_k5), id(thermostat_k6), id(thermostat_k7), id(thermostat_k8), id(thermostat_k9)};
                 thermostats.resize(${nombre_thermostats} + 2);
@@ -1515,7 +1515,7 @@ switch:
     icon: mdi:beach
     restore_mode: DISABLED
     lambda: |-
-      // Regarde si la configuration correspond au mode vacances
+      // Ce code permet de déterminer si le mode vacances est actif en comparant les dates de début et de fin avec la date actuelle.
       uint32_t t_deb = (uint32_t) strtol(id(registre_31008_telecommande).get_state().c_str(), NULL, 16);
       uint32_t t_fin = (uint32_t) strtol(id(registre_31010_telecommande).get_state().c_str(), NULL, 16);
       uint32_t t_now = (uint32_t) strtol(id(registre_0x0010_user).get_state().c_str(), NULL, 16);
@@ -1525,38 +1525,36 @@ switch:
       return true;
     turn_on_action:
       - lambda: |-
-          // Mettre à jour les registres Modbus avec les dates de début et de fin des vacances
-          id(publish_datetime_into_modbus).execute("vacances_debut", "registre_31008_telecommande");
-          id(publish_datetime_into_modbus).execute("vacances_fin", "registre_31010_telecommande");
+          // Mettre à jour les registres Modbus (T-One) avec les dates de début et de fin des vacances.
+          id(publish_datetime_into_modbus_and_entity).execute("vacances_debut", "registre_31008_telecommande");
+          id(publish_datetime_into_modbus_and_entity).execute("vacances_fin", "registre_31010_telecommande");
     turn_off_action:
       - lambda: |-
-          // On met à zéro le début des vacances
+          // On met à zéro le début des vacances dans le Modbus (T-One).
           std::vector<uint16_t> regs_debut;
           regs_debut.reserve(2);
           regs_debut.push_back((uint16_t) 0);
           regs_debut.push_back((uint16_t) 0);
           id(modbus_telecommande_async).write_multiple_registers(31008, regs_debut);
-          // On met à jour le registre correspondant ainsi que le datetime sans provoquer de lecture sur le modbus
+          // On met à jour l'entité correspondante ainsi que le datetime sans provoquer de lecture sur le modbus.
           id(registre_31008_telecommande).publish_state("00000000");
           id(copy_entity_state_into_datetime).execute("registre_31008_telecommande", "vacances_debut");
-          // Puis on met à zéro la fin des vacances
+          // Puis on met à zéro la fin des vacances dans le Modbus (T-One).
           std::vector<uint16_t> regs_fin;
           regs_fin.reserve(2);
           regs_fin.push_back((uint16_t) 0);
           regs_fin.push_back((uint16_t) 0);
           id(modbus_telecommande_async).write_multiple_registers(31010, regs_fin);
-          // On met à jour le registre correspondant ainsi que le datetime sans provoquer de lecture sur le modbus
+          // On met à jour l'entité correspondante ainsi que le datetime sans provoquer de lecture sur le modbus.
           id(registre_31010_telecommande).publish_state("00000000");
           id(copy_entity_state_into_datetime).execute("registre_31010_telecommande", "vacances_fin");
-          // Finalement, on désactive le hors-gel
-          id(hors_gel).publish_state(false);
   - platform: template
     id: hors_gel
     name: "Hors-gel"
     icon: mdi:snowflake
     restore_mode: DISABLED
     lambda: |-
-      // Regarde si la configuration correspond au mode hors-gel
+      // Ce code permet de déterminer si le mode hors-gel est actif en comparant les dates de début et de fin avec la date actuelle.
       uint32_t t_deb = (uint32_t) strtol(id(registre_31008_telecommande).get_state().c_str(), NULL, 16);
       uint32_t t_fin = (uint32_t) strtol(id(registre_31010_telecommande).get_state().c_str(), NULL, 16);
       uint32_t t_now = (uint32_t) strtol(id(registre_0x0010_user).get_state().c_str(), NULL, 16);
@@ -1566,7 +1564,7 @@ switch:
       return true;
     turn_on_action:
       - lambda: |-
-          // On prend la valeur actuelle de la date et l'heure.
+          // On prend la valeur actuelle de la date et l'heure dans le Modbus (T-One).
           std::string now_str = id(registre_0x0010_user).get_state();
           uint32_t now = (uint32_t) strtol(now_str.c_str(), NULL, 16);
           uint16_t date_reg = (uint16_t) (now >> 16);
@@ -1577,42 +1575,38 @@ switch:
           regs_debut.push_back((uint16_t) date_reg);
           regs_debut.push_back((uint16_t) time_reg);
           id(modbus_telecommande_async).write_multiple_registers(31008, regs_debut);
-          // On met à jour le registre correspondant ainsi que le datetime sans provoquer de lecture sur le modbus.
+          // On met à jour l'entité correspondante ainsi que le datetime sans provoquer de lecture sur le modbus.
           id(registre_31008_telecommande).publish_state(now_str);
           id(copy_entity_state_into_datetime).execute("registre_31008_telecommande", "vacances_debut");
-          // Puis on met à zéro la fin des vacances.
+          // Puis on met à zéro la fin des vacances dans le Modbus (T-One).
           std::vector<uint16_t> regs_fin;
           regs_fin.reserve(2);
           regs_fin.push_back((uint16_t) 0);
           regs_fin.push_back((uint16_t) 0);
           id(modbus_telecommande_async).write_multiple_registers(31010, regs_fin);
-          // On met à jour le registre correspondant ainsi que le datetime sans provoquer de lecture sur le modbus.
+          // On met à jour l'entité correspondante ainsi que le datetime sans provoquer de lecture sur le modbus.
           id(registre_31010_telecommande).publish_state("00000000");
           id(copy_entity_state_into_datetime).execute("registre_31010_telecommande", "vacances_fin");
-          // Finalement, on désactive les vacances.
-          id(vacances).publish_state(false);
     turn_off_action:
       - lambda: |-
-          // On met à zéro le début des vacances.
+          // On met à zéro le début des vacances dans le Modbus (T-One).
           std::vector<uint16_t> regs_debut;
           regs_debut.reserve(2);
           regs_debut.push_back((uint16_t) 0);
           regs_debut.push_back((uint16_t) 0);
           id(modbus_telecommande_async).write_multiple_registers(31008, regs_debut);
-          // On met à jour le registre correspondant ainsi que le datetime sans provoquer de lecture sur le modbus.
+          // On met à jour l'entité correspondante ainsi que le datetime sans provoquer de lecture sur le modbus.
           id(registre_31008_telecommande).publish_state("00000000");
           id(copy_entity_state_into_datetime).execute("registre_31008_telecommande", "vacances_debut");
-          // Puis on met à zéro la fin des vacances.
+          // Puis on met à zéro la fin des vacances dans le Modbus (T-One).
           std::vector<uint16_t> regs_fin;
           regs_fin.reserve(2);
           regs_fin.push_back((uint16_t) 0);
           regs_fin.push_back((uint16_t) 0);
           id(modbus_telecommande_async).write_multiple_registers(31010, regs_fin);
-          // On met à jour le registre correspondant ainsi que le datetime.
+          // On met à jour l'entité correspondante ainsi que le datetime sans provoquer de lecture sur le modbus.
           id(registre_31010_telecommande).publish_state("00000000");
           id(copy_entity_state_into_datetime).execute("registre_31010_telecommande", "vacances_fin");
-          // Finalement, on désactive les vacances.
-          id(vacances).publish_state(false);
 
 output:
   # Registre 31017
@@ -1638,7 +1632,6 @@ button:
   - id: !extend mettre_a_jour
     on_press:
       - lambda: |-
+          ESP_LOGD("mettre_a_jour", "Lecture des registres Modbus qui ne se mettent pas automatiquement à jour.");
           id(modbus_user_steady).update();
           id(modbus_telecommande_steady).update();
-          id(publish_datetime_into_modbus).execute("vacances_debut", "registre_31008_telecommande");
-          id(publish_datetime_into_modbus).execute("vacances_fin", "registre_31010_telecommande");

@@ -52,10 +52,10 @@ interval:
   - interval: 5min
     then:
       - lambda: |-
-          id(publish_datetime_into_modbus).execute("time_homeassistant", "registre_0x0010_user");
+          id(publish_datetime_into_modbus_and_entity).execute("time_homeassistant", "registre_0x0010_user");
 
 script:
-  - id: publish_datetime_into_modbus
+  - id: publish_datetime_into_modbus_and_entity
     mode: parallel
     parameters:
       datetimeRegister: string
@@ -78,7 +78,7 @@ script:
           }
           // On vérifie que la date et l'heure ne sont pas nulles (1970-01-01 00:00:00 en heure locale).
           if (t == ESPTime::from_epoch_local(0)) {
-            ESP_LOGD("publish_datetime_into_modbus", "Null data %04u-%02u-%02u %02u:%02u:%02u found at for %s", t.year, t.month, t.day_of_month, t.hour, t.minute, t.second, datetimeRegister.c_str());
+            ESP_LOGD("publish_datetime_into_modbus_and_entity", "Null data %04u-%02u-%02u %02u:%02u:%02u found at for %s", t.year, t.month, t.day_of_month, t.hour, t.minute, t.second, datetimeRegister.c_str());
             // On convertit la date et l'heure nulles en UTC au cas où, le registre Modbus ne gère pas les fuseaux horaires donc on veut un 0 absolu.
             t = ESPTime::from_epoch_utc(0);
             is_null = true;
@@ -86,23 +86,23 @@ script:
           // Validation de la variable ESPTime pour s'assurer que la date et l'heure sont valides pour le T-One.
           if (!is_null) {
             if (t.year < 2016) {
-              ESP_LOGE("publish_datetime_into_modbus", "Year %04u from %s is before minimum (2016)", t.year, datetimeRegister.c_str());
+              ESP_LOGE("publish_datetime_into_modbus_and_entity", "Year %04u from %s is before minimum (2016)", t.year, datetimeRegister.c_str());
               is_valid = false;
             }
             if (t.year > 2100) {
-              ESP_LOGE("publish_datetime_into_modbus", "Year %04u from %s exceeds maximum (2100)", t.year, datetimeRegister.c_str());
+              ESP_LOGE("publish_datetime_into_modbus_and_entity", "Year %04u from %s exceeds maximum (2100)", t.year, datetimeRegister.c_str());
               is_valid = false;
             }
             if (t.month < 1 || t.month > 12) {
-              ESP_LOGE("publish_datetime_into_modbus", "Month %02u from %s is out of range (1-12)", t.month, datetimeRegister.c_str());
+              ESP_LOGE("publish_datetime_into_modbus_and_entity", "Month %02u from %s is out of range (1-12)", t.month, datetimeRegister.c_str());
               is_valid = false;
             }
             if (t.day_of_month < 1 || t.day_of_month > 31) {
-              ESP_LOGE("publish_datetime_into_modbus", "Day %02u from %s is out of range (1-31)", t.day_of_month, datetimeRegister.c_str());
+              ESP_LOGE("publish_datetime_into_modbus_and_entity", "Day %02u from %s is out of range (1-31)", t.day_of_month, datetimeRegister.c_str());
               is_valid = false;
             }
             if (t.hour > 23 || t.minute > 59 || t.second > 59) {
-              ESP_LOGE("publish_datetime_into_modbus", "Invalid time: %02u:%02u:%02u from %s", t.hour, t.minute, t.second, datetimeRegister.c_str());
+              ESP_LOGE("publish_datetime_into_modbus_and_entity", "Invalid time: %02u:%02u:%02u from %s", t.hour, t.minute, t.second, datetimeRegister.c_str());
               is_valid = false;
             }
           }
@@ -132,23 +132,23 @@ script:
             if(modbusRegister == "registre_0x0010_user") {
               id(modbus_user_async).write_multiple_registers(0x0010, regs);
               id(registre_0x0010_user).publish_state(buffer);
-              ESP_LOGD("publish_datetime_into_modbus", "Encoded %04u-%02u-%02u %02u:%02u:%02u → 0x%04x-%04x into %s", t.year, t.month, t.day_of_month, t.hour, t.minute, t.second, date_reg, time_reg, modbusRegister.c_str());
+              ESP_LOGD("publish_datetime_into_modbus_and_entity", "Encoded %04u-%02u-%02u %02u:%02u:%02u → 0x%04x-%04x into %s", t.year, t.month, t.day_of_month, t.hour, t.minute, t.second, date_reg, time_reg, modbusRegister.c_str());
             }
             else if(modbusRegister == "registre_31008_telecommande") {
               id(modbus_telecommande_async).write_multiple_registers(31008, regs);
               id(registre_31008_telecommande).publish_state(buffer);
-              ESP_LOGD("publish_datetime_into_modbus", "Encoded %04u-%02u-%02u %02u:%02u:%02u → 0x%04x-%04x into %s", t.year, t.month, t.day_of_month, t.hour, t.minute, t.second, date_reg, time_reg, modbusRegister.c_str());
+              ESP_LOGD("publish_datetime_into_modbus_and_entity", "Encoded %04u-%02u-%02u %02u:%02u:%02u → 0x%04x-%04x into %s", t.year, t.month, t.day_of_month, t.hour, t.minute, t.second, date_reg, time_reg, modbusRegister.c_str());
             }
             else if(modbusRegister == "registre_31010_telecommande") {
               id(modbus_telecommande_async).write_multiple_registers(31010, regs);
               id(registre_31010_telecommande).publish_state(buffer);
-              ESP_LOGD("publish_datetime_into_modbus", "Encoded %04u-%02u-%02u %02u:%02u:%02u → 0x%04x-%04x into %s", t.year, t.month, t.day_of_month, t.hour, t.minute, t.second, date_reg, time_reg, modbusRegister.c_str());
+              ESP_LOGD("publish_datetime_into_modbus_and_entity", "Encoded %04u-%02u-%02u %02u:%02u:%02u → 0x%04x-%04x into %s", t.year, t.month, t.day_of_month, t.hour, t.minute, t.second, date_reg, time_reg, modbusRegister.c_str());
             }
             // Code commenté car plus utilisé actuellement.
             //else if(modbusRegister == "registre_16_telecommande") {
             //  id(modbus_telecommande_async).write_multiple_registers(16, regs);
             //  id(registre_16_telecommande).publish_state(buffer);
-            //  ESP_LOGD("publish_datetime_into_modbus", "Encoded %04u-%02u-%02u %02u:%02u:%02u → 0x%04x-%04x into %s", t.year, t.month, t.day_of_month, t.hour, t.minute, t.second, date_reg, time_reg, modbusRegister.c_str());
+            //  ESP_LOGD("publish_datetime_into_modbus_and_entity", "Encoded %04u-%02u-%02u %02u:%02u:%02u → 0x%04x-%04x into %s", t.year, t.month, t.day_of_month, t.hour, t.minute, t.second, date_reg, time_reg, modbusRegister.c_str());
             //}
           }
   - id: copy_entity_state_into_datetime
@@ -777,6 +777,7 @@ button:
     entity_category: config
     on_press:
       - lambda: |-
+          ESP_LOGD("mettre_a_jour", "Lecture des registres Modbus qui ne se mettent pas automatiquement à jour.");
           id(modbus_user_steady).update();
 
 # Modèle de thermostat pour les différents canaux.
